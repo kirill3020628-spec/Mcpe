@@ -2,8 +2,9 @@
 #include "../../../platform/log.h"
 
 const int SECTOR_BYTES = 4096;
-const int SECTOR_INTS = SECTOR_BYTES / 4;
-const int SECTOR_COLS = 32;
+const int HEADER_SECTORS = 16;
+const int SECTOR_INTS = (SECTOR_BYTES * HEADER_SECTORS) / 4;
+const int SECTOR_COLS = 128;
 
 static const char* const REGION_DAT_NAME = "chunks.dat";
 
@@ -47,7 +48,7 @@ bool RegionFile::open()
 		logAssert(fread(offsets, sizeof(int), SECTOR_INTS, file), SECTOR_INTS);
 
 		// mark initial sector as blocked
-		sectorFree[0] = false;
+		for (int h = 0; h < HEADER_SECTORS; h++) sectorFree[h] = false;
 
 		// setup blocked sectors
 		for (int sector = 0; sector < SECTOR_INTS; sector++)
@@ -79,7 +80,7 @@ bool RegionFile::open()
 		logAssert(fwrite(offsets, sizeof(int), SECTOR_INTS, file), SECTOR_INTS);
 
 		// mark initial sector as blocked
-		sectorFree[0] = false;
+		for (int h = 0; h < HEADER_SECTORS; h++) sectorFree[h] = false;
 	}
 
 	return file != NULL;
