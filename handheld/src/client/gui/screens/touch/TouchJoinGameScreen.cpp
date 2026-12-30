@@ -1,5 +1,5 @@
 #include "TouchJoinGameScreen.h"
-#include "StartMenuScreen.h"
+#include "../StartMenuScreen.h"
 #include "ProgressScreen.h"
 #include "CreateServerScreen.h"
 #include "../Font.h"
