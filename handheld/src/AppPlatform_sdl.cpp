@@ -44,13 +44,16 @@ TextureData AppPlatform_sdl::loadTexture(const std::string& filename_, bool text
 
 	const std::string filename = textureFolder ? _dataDir + "/images/" + filename_
 											   : filename_;
-	std::ifstream source(filename.c_str(), std::ios::binary);
-
-	if (!source) {
-		LOGI("Couldn't find file: %s\n", filename.c_str());
-		return out;
-	}
-
+    SDL_RWops* rw = SDL_RWFromFile(filename.c_str(), "rb");
+    if (!rw) {
+        LOGI("Couldn't find file: %s\n", filename.c_str());
+        return out;
+    }
+    Sint64 fsize = SDL_RWsize(rw);
+    std::vector<unsigned char> buf(fsize);
+    SDL_RWread(rw, buf.data(), 1, fsize);
+    SDL_RWclose(rw);
+    MemReader memReader{buf.data(), 0, (size_t)fsize};
 	png_structp pngPtr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
 	if (!pngPtr)
 		return out;
