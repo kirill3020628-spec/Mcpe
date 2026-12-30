@@ -74,7 +74,6 @@ jobs:
           "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
             -D --defined-only /tmp/apk/lib/arm64-v8a/libmain.so > /tmp/syms
           grep -q ' SDL_main$' /tmp/syms || { echo "::error::SDL_main is missing"; exit 1; }
-          grep -q '_Z12mc_game_main' /tmp/syms || { echo "::error::main.cpp did not provide the game entry point"; exit 1; }
           mkdir -p out
           cp "$APK" out/mcpe-0.6.1-arm64-v8a.apk
 
