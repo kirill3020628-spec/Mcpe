@@ -102,6 +102,23 @@ void Gui::render(float a, bool mouseFree, int xMouse, int yMouse) {
 
 	renderToolBar(a, ySlot, screenWidth);
 
+	{
+		static int fpsFrames = 0;
+		static int currentFps = 60;
+		static float lastFpsTime = getTimeS();
+		fpsFrames++;
+		float now = getTimeS();
+		if (now - lastFpsTime >= 0.5f) {
+			currentFps = (int)(fpsFrames / (now - lastFpsTime));
+			fpsFrames = 0;
+			lastFpsTime = now;
+		}
+		char hudBuf[128];
+		sprintf(hudBuf, "FPS: %d  XYZ: %.1f / %.1f / %.1f", currentFps,
+			minecraft->player->x, minecraft->player->y - minecraft->player->heightOffset, minecraft->player->z);
+		font->drawShadow(hudBuf, 4, 4, 0xffffff);
+	}
+
 
 	//font->drawShadow(APP_NAME, 2, 2, 0xffffffff);
 	//font->drawShadow("This is a demo, not the finished product", 2, 10 + 2, 0xffffffff);
@@ -576,15 +593,18 @@ void Gui::renderHearts() {
 	int oh = minecraft->player->lastHealth;
 	random.setSeed(tickCount * 312871);
 
-	int xx = 2;//screenWidth / 2 - getNumSlots() * 10;
+	const int screenWidth = (int)(minecraft->width * InvGuiScale);
+	const int screenHeight = (int)(minecraft->height * InvGuiScale);
+	int barWidth = getNumSlots() * 20;
+	int xx = screenWidth / 2 - barWidth / 2;
 
 	int armor = minecraft->player->getArmorValue();
 	for (int i = 0; i < Player::MAX_HEALTH / 2; i++) {
-		int yo = 2;
+		int yo = screenHeight - 32;
 		int ip2 = i + i + 1;
 
 		if (armor > 0) {
-		    int xo = xx + 80 + i * 8 + 4;
+			int xo = xx + barWidth - 80 + i * 8;
 		    if (ip2 < armor) blit(xo, yo, 16 + 2 * 9, 9 * 1, 9, 9);
 		    else if (ip2 == armor) blit(xo, yo, 16 + 4 * 9, 9 * 1, 9, 9);
 		    else if (ip2 > armor) blit(xo, yo, 16 + 0 * 9, 9 * 1, 9, 9);
@@ -608,7 +628,10 @@ void Gui::renderHearts() {
 
 void Gui::renderBubbles() {
 	if (minecraft->player->isUnderLiquid(Material::water)) {
-		int yo = 12;
+		const int screenWidth = (int)(minecraft->width * InvGuiScale);
+		const int screenHeight = (int)(minecraft->height * InvGuiScale);
+		int xx = screenWidth / 2 - getNumSlots() * 10;
+		int yo = screenHeight - 42;
 		int count = (int) std::ceil((minecraft->player->airSupply - 2) * 10.0f / Player::TOTAL_AIR_SUPPLY);
 		int extra = (int) std::ceil((minecraft->player->airSupply) * 10.0f / Player::TOTAL_AIR_SUPPLY) - count;
 		for (int i = 0; i < count + extra; i++) {
