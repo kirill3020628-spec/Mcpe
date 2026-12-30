@@ -48,8 +48,9 @@ GLuint bgTexture = 0;
 time_t bgTime = 0;
 
 void refreshBackground() {
+        std::string bgPath = getBgFile();
 	struct stat st;
-	if (std::string bgPath = getBgFile(); stat(bgPath.c_str(), &st) != 0 || st.st_size != BG_W * BG_H * 4) {
+	if (stat(bgPath.c_str(), &st) != 0 || st.st_size != BG_W * BG_H * 4) {
 		if (bgTexture) glDeleteTextures(1, &bgTexture);
 		bgTexture = 0;
 		return;
