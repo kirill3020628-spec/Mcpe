@@ -1,3 +1,5 @@
+#include <vector>
+#include <zlib.h>
 #include "RegionFile.h"
 #include "../../../platform/log.h"
 
@@ -98,37 +100,52 @@ void RegionFile::close()
 bool RegionFile::readChunk(int x, int z, RakNet::BitStream** destChunkData)
 {
 	int offset = offsets[x + z * SECTOR_COLS];
+	if (offset == 0) return false;
 
-	if (offset == 0)
-	{
-		// not written to file yet
+	int sector = offset >> 8;
+	int count = offset & 0xff;
+
+	fseek(file, sector * SECTOR_BYTES, SEEK_SET);
+	int rawSize = 0;
+	if (fread(&rawSize, sizeof(int), 1, file) != 1) return false;
+
+	bool isCompressed = (rawSize < 0);
+	int payloadSize = (isCompressed ? -rawSize : rawSize) - sizeof(int);
+	if (payloadSize <= 0 || payloadSize > count * SECTOR_BYTES) return false;
+
+	unsigned char* buf = new unsigned char[payloadSize];
+	if ((int)fread(buf, 1, payloadSize, file) != payloadSize) {
+		delete [] buf;
 		return false;
 	}
 
-	int sectorNum = offset >> 8;
-
-	fseek(file, sectorNum * SECTOR_BYTES, SEEK_SET);
-	int length = 0;
-	fread(&length, sizeof(int), 1, file);
-
-	assert(length < ((offset & 0xff) * SECTOR_BYTES));
-	length -= sizeof(int);
-	if (length <= 0) {
-		//*destChunkData = NULL;
-		//return false;
+	if (isCompressed) {
+		uLongf uncompLen = 256 * 1024;
+		unsigned char* uncompBuf = new unsigned char[uncompLen];
+		if (uncompress(uncompBuf, &uncompLen, buf, payloadSize) != Z_OK) {
+			delete [] buf;
+			delete [] uncompBuf;
+			return false;
+		}
+		delete [] buf;
+		*destChunkData = new RakNet::BitStream(uncompBuf, (unsigned int)uncompLen, false);
+		delete [] uncompBuf;
+	} else {
+		*destChunkData = new RakNet::BitStream(buf, payloadSize, false);
+		delete [] buf;
 	}
-
-	unsigned char* data = new unsigned char[length];
-	logAssert(fread(data, 1, length, file), length);
-	*destChunkData = new RakNet::BitStream(data, length, false);
-	//delete [] data;
-
 	return true;
 }
 
 bool RegionFile::writeChunk(int x, int z, RakNet::BitStream& chunkData)
 {
-	int size = chunkData.GetNumberOfBytesUsed() + sizeof(int);
+	uLongf compBound = compressBound(chunkData.GetNumberOfBytesUsed());
+	static std::vector<unsigned char> compCache;
+	compCache.resize(compBound);
+	uLongf compLen = compBound;
+	bool useZlib = (compress2(compCache.data(), &compLen, chunkData.GetData(), chunkData.GetNumberOfBytesUsed(), 1) == Z_OK && (int)compLen < chunkData.GetNumberOfBytesUsed());
+	int payloadBytes = useZlib ? (int)compLen : chunkData.GetNumberOfBytesUsed();
+	int size = payloadBytes + sizeof(int);
 
 	int offset = offsets[x + z * SECTOR_COLS];
 	int sectorNum = offset >> 8;
@@ -182,36 +199,22 @@ bool RegionFile::writeChunk(int x, int z, RakNet::BitStream& chunkData)
 			fseek(file, 0, SEEK_END);
 			for (int i = 0; i < (sectorsNeeded - runLength); i++)
 			{
-				fwrite(emptyChunk, sizeof(int), SECTOR_INTS, file);
-				sectorFree[slot + i] = true;
-			}
-		}
-		offsets[x + z * SECTOR_COLS] = (slot << 8) | sectorsNeeded;
-		// mark slots as taken
-		for (int i = 0; i < sectorsNeeded; i++)
-		{
-			sectorFree[slot + i] = false;
-		}
-
-		// write!
-		write(slot, chunkData);
-
-		// write sector data
-		fseek(file, (x + z * SECTOR_COLS) * sizeof(int), SEEK_SET);
-		fwrite(&offsets[x + z * SECTOR_COLS], sizeof(int), 1, file);
-	}
-
-
-	return true;
-}
-
-bool RegionFile::write(int sector, RakNet::BitStream& chunkData)
+				fwrite(emptyChunk, sizeof(int), SECTOR_BYTES / 4, file);
+				sectorFree[bool RegionFile::write(int sector, RakNet::BitStream& chunkData)
 {
 	fseek(file, sector * SECTOR_BYTES, SEEK_SET);
-	//LOGI("writing %d B to sector %d\n", chunkData.GetNumberOfBytesUsed(), sector);
-	int size = chunkData.GetNumberOfBytesUsed() + sizeof(int);
-	logAssert(fwrite(&size, sizeof(int), 1, file), 1);
-	logAssert(fwrite(chunkData.GetData(), 1, chunkData.GetNumberOfBytesUsed(), file), chunkData.GetNumberOfBytesUsed());
-
+	uLongf compBound = compressBound(chunkData.GetNumberOfBytesUsed());
+	std::vector<unsigned char> compBuf(compBound);
+	uLongf compLen = compBound;
+	bool useZlib = (compress2(compBuf.data(), &compLen, chunkData.GetData(), chunkData.GetNumberOfBytesUsed(), 1) == Z_OK && (int)compLen < chunkData.GetNumberOfBytesUsed());
+	if (useZlib) {
+		int negSize = -((int)compLen + (int)sizeof(int));
+		fwrite(&negSize, sizeof(int), 1, file);
+		fwrite(compBuf.data(), 1, compLen, file);
+	} else {
+		int size = chunkData.GetNumberOfBytesUsed() + sizeof(int);
+		fwrite(&size, sizeof(int), 1, file);
+		fwrite(chunkData.GetData(), 1, chunkData.GetNumberOfBytesUsed(), file);
+	}
 	return true;
 }
