@@ -18,7 +18,8 @@ filename = basePath;
 filename += "/";
 filename += REGION_DAT_NAME;
 
-offsets = new int[SECTOR_INTS];
+file = 0;
+	offsets = new int[SECTOR_INTS];
 emptyChunk = new int[SECTOR_INTS_PER_SECTOR];
 memset(emptyChunk, 0, SECTOR_BYTES);
 }
