@@ -149,3 +149,4 @@ target_link_libraries(main PRIVATE
 if(MC_WITH_OPENAL)
     target_link_libraries(main PRIVATE OpenAL)
 endif()
+add_compile_options(-Wno-reserved-user-defined-literal -Wno-narrowing -Wno-register -fpermissive)
