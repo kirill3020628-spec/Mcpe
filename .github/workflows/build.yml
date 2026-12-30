@@ -60,7 +60,7 @@ jobs:
           fi
 
       - name: Build APK
-        run: gradle -p "$PROJECT" :app:assembleRelease --stacktrace
+        run: gradle -p "$PROJECT" :app:assembleRelease 2>&1 | tee build.log; EXIT_CODE=${PIPESTATUS[0]}; if [ $EXIT_CODE -ne 0 ]; then echo "=== C++ ERRORS ==="; grep -n -C 2 "error:" build.log | tail -n 30; exit $EXIT_CODE; fi
 
       - name: Verify APK
         run: |

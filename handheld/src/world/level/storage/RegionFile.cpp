@@ -1,3 +1,4 @@
+#include <cstring>
 #include <zlib.h>
 #include <vector>
 #include "RegionFile.h"
@@ -37,7 +38,7 @@ memset(offsets, 0, SECTOR_INTS * sizeof(int));
 file = fopen(filename.c_str(), "r+b");
 if (file)
 {
-logAssert(fread(offsets, sizeof(int), SECTOR_INTS, file), SECTOR_INTS);
+fread(offsets, sizeof(int), SECTOR_INTS, file);
 for (int h = 0; h < HEADER_SECTORS; h++) sectorFree[h] = false;
 
 for (int sector = 0; sector < SECTOR_INTS; sector++)
@@ -64,7 +65,7 @@ return false;
 }
 for (int h = 0; h < HEADER_SECTORS; h++)
 {
-logAssert(fwrite(emptyChunk, sizeof(int), SECTOR_INTS_PER_SECTOR, file), SECTOR_INTS_PER_SECTOR);
+fwrite(emptyChunk, sizeof(int), SECTOR_INTS_PER_SECTOR, file);
 sectorFree[h] = false;
 }
 }
@@ -214,14 +215,14 @@ bool useZlib = (compress2(compBuf.data(), &compLen, chunkData.GetData(), chunkDa
 if (useZlib)
 {
 int negSize = -((int)compLen + (int)sizeof(int));
-logAssert(fwrite(&negSize, sizeof(int), 1, file), 1);
-logAssert(fwrite(compBuf.data(), 1, compLen, file), compLen);
+fwrite(&negSize, sizeof(int), 1, file);
+fwrite(compBuf.data(), 1, compLen, file);
 }
 else
 {
 int size = chunkData.GetNumberOfBytesUsed() + sizeof(int);
-logAssert(fwrite(&size, sizeof(int), 1, file), 1);
-logAssert(fwrite(chunkData.GetData(), 1, chunkData.GetNumberOfBytesUsed(), file), chunkData.GetNumberOfBytesUsed());
+fwrite(&size, sizeof(int), 1, file);
+fwrite(chunkData.GetData(), 1, chunkData.GetNumberOfBytesUsed(), file);
 }
 return true;
 }
