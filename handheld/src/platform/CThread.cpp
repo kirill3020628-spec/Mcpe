@@ -29,7 +29,7 @@
 		mp_threadFunc = (pthread_fn)threadFunc;
 
 		pthread_attr_init(&m_attributes);
-		pthread_attr_setdetachstate( &m_attributes, PTHREAD_CREATE_DETACHED );
+		pthread_attr_setdetachstate( &m_attributes, PTHREAD_CREATE_JOINABLE );
 		/*int error =*/ pthread_create(&m_thread, &m_attributes, mp_threadFunc,threadParam);
 	#endif
 	#ifdef MACOSX
