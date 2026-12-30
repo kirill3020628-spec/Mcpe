@@ -70,7 +70,7 @@ if(MC_WITH_OPENAL)
     set(ALSOFT_INSTALL        OFF CACHE BOOL "" FORCE)
     set(ALSOFT_NO_CONFIG_UTIL ON  CACHE BOOL "" FORCE)
     FetchContent_Declare(openal
-        URL https://github.com/kcat/openal-soft/archive/refs/tags/1.24.3.tar.gz)
+        URL https://github.com/kcat/openal-soft/archive/refs/tags/1.23.1.tar.gz)
     FetchContent_MakeAvailable(openal)
 endif()
 
