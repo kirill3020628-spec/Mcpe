@@ -29,6 +29,7 @@
 #include <sys/stat.h>
 #ifdef __ANDROID__
 #include <SDL.h>
+#include <SDL_system.h>
 #include <jni.h>
 #endif
 
