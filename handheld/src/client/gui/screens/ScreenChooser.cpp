@@ -45,7 +45,7 @@ Screen* ScreenChooser::createScreen( ScreenId id )
 		switch (id) {
 		case SCREEN_STARTMENU:	screen = new Touch::StartMenuScreen();	break;
 		case SCREEN_SELECTWORLD:screen = new Touch::SelectWorldScreen();break;
-		case SCREEN_JOINGAME:	screen = new Touch::JoinGameScreen();	break;
+		case SCREEN_JOINGAME:	screen = new JoinGameScreen();	break;
 		case SCREEN_PLAYERS:	screen = new PlayersScreen();	break;
 		case SCREEN_PAUSE:	    screen = new PauseScreen(false); break;
 		case SCREEN_PAUSEPREV:	screen = new PauseScreen(true);	 break;
