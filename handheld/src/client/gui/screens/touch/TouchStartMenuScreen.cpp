@@ -36,13 +36,19 @@
 // into the game directory (the native working directory).
 namespace {
 const int BG_W = 1024, BG_H = 512;
-const char* BG_FILE = "custom_bg.rgba";
+std::string getBgFile() {
+#ifdef __ANDROID__
+    const char* ext = SDL_AndroidGetExternalStoragePath();
+    if (ext && ext[0]) return std::string(ext) + "/custom_bg.rgba";
+#endif
+    return "custom_bg.rgba";
+}
 GLuint bgTexture = 0;
 time_t bgTime = 0;
 
 void refreshBackground() {
 	struct stat st;
-	if (stat(BG_FILE, &st) != 0 || st.st_size != BG_W * BG_H * 4) {
+	if (std::string bgPath = getBgFile(); stat(bgPath.c_str(), &st) != 0 || st.st_size != BG_W * BG_H * 4) {
 		if (bgTexture) glDeleteTextures(1, &bgTexture);
 		bgTexture = 0;
 		return;
@@ -50,7 +56,7 @@ void refreshBackground() {
 	if (bgTexture && st.st_mtime == bgTime && glIsTexture(bgTexture)) return;
 
 	std::vector<unsigned char> pixels(BG_W * BG_H * 4);
-	FILE* f = fopen(BG_FILE, "rb");
+	FILE* f = fopen(bgPath.c_str(), "rb");
 	if (!f) return;
 	bool ok = fread(&pixels[0], 1, pixels.size(), f) == pixels.size();
 	fclose(f);
