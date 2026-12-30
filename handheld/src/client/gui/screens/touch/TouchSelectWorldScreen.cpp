@@ -1,4 +1,5 @@
 #include "TouchSelectWorldScreen.h"
+#include "../../../../world/level/LevelConstants.h"
 #include "../ProgressScreen.h"
 #include "../OptionsScreen.h"
 #include "../../Font.h"
@@ -222,7 +223,19 @@ void SelectWorldScreen::playSelected()
 	if (_started || _selected < 0) return;
 	_started = true;
 	const LevelSummary level = _worlds[_selected].level;
-	minecraft->selectLevel(level.id, level.name, LevelSettings::None());
+	{
+        int wSize = 256;
+        std::string sp = worldDir(minecraft, level.id) + "/worldsize.txt";
+        if (FILE* sf = fopen(sp.c_str(), "r")) {
+            int w = 0;
+            if (fscanf(sf, "%d", &w) == 1 && (w == 256 || w == 512 || w == 1024 || w == 2048)) wSize = w;
+            fclose(sf);
+        }
+        CHUNK_CACHE_WIDTH = wSize / 16;
+        LEVEL_WIDTH = wSize;
+        LEVEL_DEPTH = wSize;
+    }
+    minecraft->selectLevel(level.id, level.name, LevelSettings::None());
 	minecraft->hostMultiplayer();
 	minecraft->setScreen(new ProgressScreen());
 }
@@ -471,7 +484,19 @@ void CreateWorldScreen::createWorld()
 	}
 
 	LevelSettings settings(seed, _isCreative ? GameType::Creative : GameType::Survival);
-	minecraft->selectLevel(levelId, levelName, settings);
+	{
+        int chosen = WORLD_SIZES[_sizeIndex];
+        CHUNK_CACHE_WIDTH = chosen / 16;
+        LEVEL_WIDTH = chosen;
+        LEVEL_DEPTH = chosen;
+        const std::string dir = worldDir(minecraft, levelId);
+        mkdir(dir.c_str(), 0755);
+        if (FILE* f = fopen((dir + "/worldsize.txt").c_str(), "w")) {
+            fprintf(f, "%d %d 128\n", chosen, chosen);
+            fclose(f);
+        }
+    }
+    minecraft->selectLevel(levelId, levelName, settings);
 
 	// The chosen size is stored beside the world for the generator to read.
 	const std::string dir = worldDir(minecraft, levelId);

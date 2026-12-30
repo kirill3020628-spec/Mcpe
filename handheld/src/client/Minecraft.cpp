@@ -283,9 +283,7 @@ void Minecraft::selectLevel( const std::string& levelId, const std::string& leve
 		}
 		fclose(sf);
 	}
-	CHUNK_CACHE_WIDTH = worldW / 16;
-	LEVEL_WIDTH = worldW;
-	LEVEL_DEPTH = worldW;
+	if (worldW != 256) { CHUNK_CACHE_WIDTH = worldW / 16; LEVEL_WIDTH = worldW; LEVEL_DEPTH = worldW; }
 
 #if defined(CREATORMODE)
 	level = new CreatorLevel(
