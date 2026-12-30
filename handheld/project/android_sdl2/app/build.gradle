@@ -27,6 +27,7 @@ android {
         }
         externalNativeBuild {
             cmake {
+            version "3.30.5"
                 arguments '-DANDROID_STL=c++_shared',
                           '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
             }
@@ -35,6 +36,7 @@ android {
 
     externalNativeBuild {
         cmake {
+            version "3.30.5"
             path file('../CMakeLists.txt')
             version '3.22.1'
         }
