@@ -1,11 +1,13 @@
 #include "TouchJoinGameScreen.h"
-#include "../StartMenuScreen.h"
+namespace Touch {
+
+#include "StartMenuScreen.h"
 #include "ProgressScreen.h"
 #include "CreateServerScreen.h"
 #include "../Font.h"
 #include "../../../network/RakNetInstance.h"
 
-TouchJoinGameScreen::TouchJoinGameScreen()
+JoinGameScreen::JoinGameScreen()
 :	bJoin(  2, "Join Game"),
 	bBack(  3, "Back"),
 	bCreate(4, "New Server"),
@@ -16,12 +18,12 @@ TouchJoinGameScreen::TouchJoinGameScreen()
 	//gamesList->yInertia = 0.5f;
 }
 
-TouchJoinGameScreen::~TouchJoinGameScreen()
+JoinGameScreen::~JoinGameScreen()
 {
 	delete gamesList;
 }
 
-void TouchJoinGameScreen::buttonClicked(Button* button)
+void JoinGameScreen::buttonClicked(Button* button)
 {
 	if (button->id == bJoin.id)
 	{
@@ -36,7 +38,7 @@ void TouchJoinGameScreen::buttonClicked(Button* button)
 			}
 		}
 		//minecraft->locateMultiplayer();
-		//minecraft->setScreen(new TouchJoinGameScreen());
+		//minecraft->setScreen(new JoinGameScreen());
 	}
 	if (button->id == bCreate.id)
 	{
@@ -51,7 +53,7 @@ void TouchJoinGameScreen::buttonClicked(Button* button)
 	}
 }
 
-bool TouchJoinGameScreen::handleBackEvent(bool isDown)
+bool JoinGameScreen::handleBackEvent(bool isDown)
 {
 	if (!isDown)
 	{
@@ -62,12 +64,12 @@ bool TouchJoinGameScreen::handleBackEvent(bool isDown)
 }
 
 
-bool TouchJoinGameScreen::isIndexValid( int index )
+bool JoinGameScreen::isIndexValid( int index )
 {
 	return gamesList && index >= 0 && index < gamesList->getNumberOfItems();
 }
 
-void TouchJoinGameScreen::tick()
+void JoinGameScreen::tick()
 {
 	bCreate.active = _canCreate;
 
@@ -114,7 +116,7 @@ void TouchJoinGameScreen::tick()
 	bJoin.active = isIndexValid(gamesList->selectedItem);
 }
 
-void TouchJoinGameScreen::init()
+void JoinGameScreen::init()
 {
 	buttons.push_back(&bJoin);
 	buttons.push_back(&bBack);
@@ -135,7 +137,7 @@ void TouchJoinGameScreen::init()
 #endif
 }
 
-void TouchJoinGameScreen::setupPositions() {
+void JoinGameScreen::setupPositions() {
 	int yBase = height - 26;
 
 	//#ifdef ANDROID
@@ -157,7 +159,7 @@ void TouchJoinGameScreen::setupPositions() {
 	bCreate.y = yBase - 24;
 }
 
-void TouchJoinGameScreen::render( int xm, int ym, float a )
+void JoinGameScreen::render( int xm, int ym, float a )
 {
 	bool hasNetwork = minecraft->platform()->isNetworkEnabled(true);
 #ifdef WIN32
@@ -189,4 +191,5 @@ void TouchJoinGameScreen::render( int xm, int ym, float a )
 	}
 }
 
-bool TouchJoinGameScreen::isInGameScreen() { return false; }
+bool JoinGameScreen::isInGameScreen() { return false; }
+}
