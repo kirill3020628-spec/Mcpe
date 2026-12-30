@@ -1378,7 +1378,7 @@ void Minecraft::setSize(int w, int h) {
         #ifdef __APPLE__
             Gui::GuiScale = (width > 2000)? 8.0f : 4.0f;
         #else
-            Gui::GuiScale = 4.0f;
+            Gui::GuiScale = 6.0f;
         #endif
     }
 	else if (width >= 800) {
