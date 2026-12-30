@@ -98,7 +98,7 @@ private:
 	BlockUpdateList	bufferedBlockUpdates;
 	int	requestNextChunkPosition;
 
-    static const int NumRequestChunks = CHUNK_CACHE_WIDTH * CHUNK_CACHE_WIDTH;
+    static const int NumRequestChunks = MAX_CHUNK_CACHE_WIDTH * MAX_CHUNK_CACHE_WIDTH;
     
     int requestNextChunkIndex;
     IntPair requestNextChunkIndexList[NumRequestChunks];
