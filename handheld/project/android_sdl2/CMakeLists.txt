@@ -1,3 +1,4 @@
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-reserved-user-defined-literal -Wno-narrowing -Wno-register -fpermissive")
 cmake_minimum_required(VERSION 3.22)
 project(mcpe061android C CXX)
 
