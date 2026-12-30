@@ -254,7 +254,7 @@ private:
     LevelChunk* emptyChunk;
     ChunkSource* source;
     ChunkStorage* storage;
-    LevelChunk* chunks[CHUNK_CACHE_WIDTH * CHUNK_CACHE_WIDTH];
+    LevelChunk* chunks[MAX_CHUNK_CACHE_WIDTH * MAX_CHUNK_CACHE_WIDTH];
     Level* level;
 
     LevelChunk* last;

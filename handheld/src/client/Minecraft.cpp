@@ -1,4 +1,8 @@
 #include "Minecraft.h"
+#include "../world/level/LevelConstants.h"
+int CHUNK_CACHE_WIDTH = 16;
+int LEVEL_WIDTH = 256;
+int LEVEL_DEPTH = 256;
 
 #if defined(__APPLE__)
     #include <TargetConditionals.h>
@@ -270,6 +274,19 @@ Minecraft::~Minecraft()
 // Only called by server
 void Minecraft::selectLevel( const std::string& levelId, const std::string& levelName, const LevelSettings& settings )
 {
+	int worldW = 256;
+	std::string sizePath = externalStoragePath + "/games/com.mojang/minecraftWorlds/" + levelId + "/worldsize.txt";
+	if (FILE* sf = fopen(sizePath.c_str(), "r")) {
+		int w = 0, d = 0, h = 0;
+		if (fscanf(sf, "%d %d %d", &w, &d, &h) >= 1) {
+			if (w == 256 || w == 512 || w == 1024 || w == 2048) worldW = w;
+		}
+		fclose(sf);
+	}
+	CHUNK_CACHE_WIDTH = worldW / 16;
+	LEVEL_WIDTH = worldW;
+	LEVEL_DEPTH = worldW;
+
 #if defined(CREATORMODE)
 	level = new CreatorLevel(
 #else
