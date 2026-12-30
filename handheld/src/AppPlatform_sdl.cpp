@@ -1,3 +1,4 @@
+#include <cstring>
 #include "AppPlatform_sdl.h"
 #include "util/Mth.h"
 
@@ -13,32 +14,30 @@
 // Declares getRemainingFileSize(); needs FILE to already be visible.
 #include "world/level/storage/FolderMethods.h"
 
-static void png_funcReadFile(png_structp pngPtr, png_bytep data, png_size_t length) {
-	((std::istream*)png_get_io_ptr(pngPtr))->read((char*)data, length);
+struct MemReader { const unsigned char* ptr; size_t pos; size_t size; };
+static void png_funcReadMem(png_structp pngPtr, png_bytep data, png_size_t length) {
+    MemReader* r = (MemReader*)png_get_io_ptr(pngPtr);
+    if (r->pos + length > r->size) length = r->size - r->pos;
+    memcpy(data, r->ptr + r->pos, length);
+    r->pos += length;
 }
 
 BinaryBlob AppPlatform_sdl::readAssetFile(const std::string& filename)
 {
-	const std::string path = _dataDir + "/" + filename;
-
-	FILE* fp = fopen(path.c_str(), "rb");
-	if (!fp) {
-		LOGI("Couldn't find asset: %s\n", path.c_str());
-		return BinaryBlob();
-	}
-
-	const int size = getRemainingFileSize(fp);
-
-	BinaryBlob blob;
-	blob.size = size;
-	blob.data = new unsigned char[size];
-
-	fread(blob.data, 1, size, fp);
-	fclose(fp);
-
-	return blob;
+    const std::string path = _dataDir + "/" + filename;
+    SDL_RWops* rw = SDL_RWFromFile(path.c_str(), "rb");
+    if (!rw) {
+        LOGI("Couldn't find asset: %s\n", path.c_str());
+        return BinaryBlob();
+    }
+    Sint64 size = SDL_RWsize(rw);
+    BinaryBlob blob;
+    blob.size = (int)size;
+    blob.data = new unsigned char[size];
+    SDL_RWread(rw, blob.data, 1, size);
+    SDL_RWclose(rw);
+    return blob;
 }
-
 TextureData AppPlatform_sdl::loadTexture(const std::string& filename_, bool textureFolder)
 {
 	TextureData out;
