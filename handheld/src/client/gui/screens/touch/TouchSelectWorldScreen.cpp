@@ -1,603 +1,564 @@
 #include "TouchSelectWorldScreen.h"
-#include "../StartMenuScreen.h"
 #include "../ProgressScreen.h"
-#include "../SimpleChooseLevelScreen.h"
-#include "../DialogDefinitions.h"
-#include "../../components/ImageButton.h" //weird!
+#include "../OptionsScreen.h"
+#include "../../Font.h"
 #include "../../../renderer/Textures.h"
 #include "../../../renderer/Tesselator.h"
 #include "../../../../world/level/LevelSettings.h"
-#include "../../../../AppPlatform.h"
 #include "../../../../util/StringUtils.h"
 #include "../../../../util/Mth.h"
 #include "../../../../platform/input/Mouse.h"
-#include "../../../../Performance.h"
 
+#include <SDL.h>
 #include <algorithm>
 #include <set>
-#include "../SimpleChooseLevelScreen.h"
+#include <cstdio>
+#include <ctime>
+#include <dirent.h>
+#include <sys/stat.h>
+
+namespace {
+
+const int ROW_H = 46;
+const int ICON = 40;
+const int OFFSCREEN = -2000;
+
+const int SIZE_COUNT = 4;
+const int WORLD_SIZES[SIZE_COUNT] = { 256, 512, 1024, 2048 };
+
+// Same layout ExternalFileLevelStorageSource uses.
+std::string worldDir(Minecraft* minecraft, const std::string& levelId) {
+	return minecraft->externalStoragePath + "/games/com.mojang/minecraftWorlds/" + levelId;
+}
+
+unsigned long long folderSize(const std::string& path) {
+	DIR* dir = opendir(path.c_str());
+	if (!dir) return 0;
+	unsigned long long total = 0;
+	while (dirent* e = readdir(dir)) {
+		const std::string name = e->d_name;
+		if (name == "." || name == "..") continue;
+		const std::string full = path + "/" + name;
+		struct stat st;
+		if (lstat(full.c_str(), &st) != 0) continue;
+		if (S_ISDIR(st.st_mode)) total += folderSize(full);
+		else if (S_ISREG(st.st_mode)) total += st.st_size;
+	}
+	closedir(dir);
+	return total;
+}
+
+std::string formatSize(unsigned long long bytes) {
+	char buf[32];
+	if (bytes < 1024ULL * 1024)
+		snprintf(buf, sizeof(buf), "%.0f KB", bytes / 1024.0);
+	else if (bytes < 1024ULL * 1024 * 1024)
+		snprintf(buf, sizeof(buf), "%.1f MB", bytes / (1024.0 * 1024));
+	else
+		snprintf(buf, sizeof(buf), "%.2f GB", bytes / (1024.0 * 1024 * 1024));
+	return buf;
+}
+
+std::string formatDate(time_t seconds) {
+	char buf[16] = "--/--/----";
+	struct tm tmv;
+	if (seconds > 0 && localtime_r(&seconds, &tmv))
+		strftime(buf, sizeof(buf), "%d/%m/%Y", &tmv);
+	return buf;
+}
+
+void place(::Button& b, int x, int y, int w, int h) {
+	b.x = x; b.y = y; b.width = w; b.height = h;
+	b.active = true;
+}
+
+// A hidden button is moved away, so it is neither seen nor hit.
+void hide(::Button& b) {
+	b.x = b.y = OFFSCREEN;
+	b.active = false;
+}
+
+}
 
 namespace Touch {
 
 //
-// World Selection List
-//
-TouchWorldSelectionList::TouchWorldSelectionList( Minecraft* minecraft, int width, int height )
-:	_height(height),
-	hasPickedLevel(false),
-	pickedIndex(-1),
-	currentTick(0),
-	stoppedTick(-1),
-	mode(0),
-	_newWorldSelected(false),
-	RolledSelectionListH(minecraft, width, height, 0, width, 24, height-32, 120)
-{
-	_renderBottomBorder = false;
-	//setRenderSelection(false);
-}
-
-int TouchWorldSelectionList::getNumberOfItems() {
-	return (int)levels.size() + 1;
-}
-
-void TouchWorldSelectionList::selectItem( int item, bool doubleClick ) {
-	if (selectedItem < 0)
-		return;
-
-	const int delta = item - selectedItem;
-	
-	if (delta == -1)
-		stepLeft();
-	if (delta == +1)
-		stepRight();
-	if (delta == 0 ) {
-		if (!hasPickedLevel) {
-			hasPickedLevel = true;
-			pickedIndex = item;
-			if (item < (int)levels.size())
-				pickedLevel = levels[item];
-		}
-	}
-}
-
-bool TouchWorldSelectionList::isSelectedItem( int item ) {
-	return item == selectedItem;
-}
-
-void TouchWorldSelectionList::selectStart(int item, int localX, int localY) {
-	if (selectedItem != (int) levels.size() || item != selectedItem)
-		return;
-	_newWorldSelected = true;
-}
-
-void TouchWorldSelectionList::selectCancel() {
-	_newWorldSelected = false;
-}
-
-void TouchWorldSelectionList::renderItem( int i, int x, int y, int h, Tesselator& t ) {
-	int centerx = x + itemWidth/2;
-	float a0 = Mth::Max(1.1f - std::abs( width / 2 - centerx ) * 0.0055f, 0.2f);
-	if (a0 > 1) a0 = 1;
-	int textColor =  (int)(255.0f * a0) * 0x010101;
-	int textColor2 = (int)(140.0f * a0) * 0x010101;
-	const int TX = centerx - itemWidth / 2 + 5;
-	const int TY = y + 44; //@kindle-res:42
-
-	if (i < (int)levels.size()) {
-		// Draw the worlds
-		StringVector v = _descriptions[i];
-		drawString(minecraft->font, v[0].c_str(), TX, TY +  0, textColor);
-		drawString(minecraft->font, v[1].c_str(), TX, TY + 10, textColor2);
-		drawString(minecraft->font, v[2].c_str(), TX, TY + 20, textColor2);
-		drawString(minecraft->font, v[3].c_str(), TX, TY + 30, textColor2);
-
-		minecraft->textures->loadAndBindTexture(_imageNames[i]);
-		t.color(0.3f, 1.0f, 0.2f);
-
-		//float x0 = (float)x;
-		//float x1 = (float)x + (float)itemWidth;
-
-		const float IY = (float)y - 8; // @kindle-res: -3
-		t.begin();
-			t.color(textColor);
-			t.vertexUV((float)(centerx-32), IY,      blitOffset, 0, 0.125f);
-			t.vertexUV((float)(centerx-32), IY + 48, blitOffset, 0, 0.875f); //@kindle-res: +44
-			t.vertexUV((float)(centerx+32), IY + 48, blitOffset, 1, 0.875f); //@kindle-res: +44
-			t.vertexUV((float)(centerx+32), IY,      blitOffset, 1, 0.125f);
-		t.draw();
-	} else {
-		// Draw the "Create new world" icon
-		drawCenteredString(minecraft->font, "Create new", centerx, TY +  12, textColor);
-
-		minecraft->textures->loadAndBindTexture("gui/touchgui.png");
-
-		const bool selected = _newWorldSelected;
-
-		const float W = 54.0f;
-		const float H = 54.0f;
-		const float IY = (float)y;
-		const float u0 = (168.0f    ) / 256.0f;
-		const float u1 = (168.0f + W) / 256.0f;
-		float v0 = (32.0f     ) / 256.0f;
-		float v1 = (32.0f  + H) / 256.0f;
-		if (selected) {
-			v0 += H / 256.0f;
-			v1 += H / 256.0f;
-		}
-
-		t.begin();
-		t.color(textColor);
-		t.vertexUV((float)centerx - W*0.5f, IY,     blitOffset, u0, v0);
-		t.vertexUV((float)centerx - W*0.5f, IY + H, blitOffset, u0, v1);
-		t.vertexUV((float)centerx + W*0.5f, IY + H, blitOffset, u1, v1);
-		t.vertexUV((float)centerx + W*0.5f, IY,     blitOffset, u1, v0);
-		t.draw();
-	}
-}
-
-void TouchWorldSelectionList::stepLeft() {
-	if (selectedItem > 0) {
-		int xoffset = (int)(xo - ((float)(selectedItem * itemWidth) + ((float)(itemWidth-width)) * 0.5f));
-		td.start = xo;
-		td.stop = xo - itemWidth - xoffset;
-		td.cur = 0;
-		td.dur = 8;
-		mode = 1;
-		tweenInited();
-	}
-}
-
-void TouchWorldSelectionList::stepRight() {
-	if (selectedItem >= 0 && selectedItem < getNumberOfItems()-1) {
-		int xoffset = (int)(xo - ((float)(selectedItem * itemWidth) + ((float)(itemWidth-width)) * 0.5f));
-		td.start = xo;
-		td.stop = xo + itemWidth - xoffset;
-		td.cur = 0;
-		td.dur = 8;
-		mode = 1;
-		tweenInited();
-	}
-}
-
-void TouchWorldSelectionList::commit() {
-	for (unsigned int i = 0; i < levels.size(); ++i) {
-		LevelSummary& level = levels[i];
-
-		std::stringstream ss;
-		ss << level.name << "/preview.png";
-		TextureId id = Textures::InvalidId;//minecraft->textures->loadTexture(ss.str(), false);
-
-		if (id != Textures::InvalidId) {
-			_imageNames.push_back( ss.str() );
-		} else {
-			_imageNames.push_back("gui/default_world.png");
-		}
-
-		StringVector lines;
-		lines.push_back(levels[i].name);
-		lines.push_back(minecraft->platform()->getDateString(levels[i].lastPlayed));
-		lines.push_back(levels[i].id);
-		lines.push_back(LevelSettings::gameTypeToString(level.gameType));
-		_descriptions.push_back(lines);
-
-		selectedItem = 0;
-	}
-}
-
-static float quadraticInOut(float t, float dur, float start, float stop) {
-	const float delta = stop - start;
-	const float T = (t / dur) * 2.0f;
-	if (T < 1) return 0.5f*delta*T*T + start;
-	return -0.5f*delta * ((T-1)*(T-3) - 1) + start;
-}
-
-void TouchWorldSelectionList::tick()
-{
-	RolledSelectionListH::tick();
-
-	++currentTick;
-
-	if (Mouse::isButtonDown(MouseAction::ACTION_LEFT) || dragState == 0)
-		return;
-
-	// Handle the tween (when in "mode 1")
-	selectedItem = -1; 
-	if (mode == 1) {
-		if (++td.cur == td.dur) {
-			mode = 0;
-			xInertia = 0;
-			xoo = xo = td.stop;
-			selectedItem = getItemAtPosition(width/2, height/2);
-		} else {
-			tweenInited();
-		}
-		return;
-	}
-
-	// It's still going fast, let it run
-	float speed = Mth::abs(xInertia);
-	bool slowEnoughToBeBothered = speed < 5.0f;
-	if (!slowEnoughToBeBothered) {
-		xInertia = xInertia * .9f;
-		return;
-	}
-
-	xInertia *= 0.8f;
-
-	if (speed < 1 && dragState < 0) {
-		const int offsetx = (width-itemWidth) / 2;
-		const float pxo = xo + offsetx;
-		int index = getItemAtXPositionRaw((int)(pxo - 10*xInertia));
-		int indexPos = index*itemWidth;
-
-		// Pick closest
-		float diff = (float)indexPos - pxo;
-		if (diff < -itemWidth/2) {
-			diff += itemWidth;
-			index++;
-			//indexPos += itemWidth;
-		}
-		if (Mth::abs(diff) < 1 && speed < 0.1f) {
-			selectedItem = getItemAtPosition(width/2, height/2);
-			return;
-		}
-
-		td.start = xo;
-		td.stop = xo + diff;
-		td.cur = 0;
-		td.dur = (float) Mth::Min(7, 1 + (int)(Mth::abs(diff) * 0.25f));
-		mode = 1;
-		//LOGI("inited-t %d\n", dragState);
-		tweenInited();
-	}
-}
-
-float TouchWorldSelectionList::getPos( float alpha )
-{
-	if (mode != 1) return RolledSelectionListH::getPos(alpha);
-
-	float x0 = quadraticInOut(td.cur, td.dur, td.start, td.stop);
-	float x1 = quadraticInOut(td.cur+1, td.dur, td.start, td.stop);
-	return x0 + (x1-x0)*alpha;
-}
-
-bool TouchWorldSelectionList::capXPosition() {
-	bool capped = RolledSelectionListH::capXPosition();
-	if (capped) mode = 0;
-	return capped;
-}
-
-void TouchWorldSelectionList::tweenInited() {
-	float x0 = quadraticInOut(td.cur,   td.dur, td.start, td.stop);
-	float x1 = quadraticInOut(td.cur+1, td.dur, td.start, td.stop);
-	_xinertia = 0;
-	xInertia = x0-x1; // yes, it's all backwards and messed up..
-}
-
-//
-// Select World Screen
+// World list
 //
 SelectWorldScreen::SelectWorldScreen()
-:	bDelete (1, ""),
-	bCreate (2, "Create new"),
-	bBack   (3, "Back"),
-	bHeader (0, "Select world"),
-	bWorldView(4, ""),
-	worldsList(NULL),
-	_hasStartedLevel(false),
-	_state(_STATE_DEFAULT)
+:	bBack(1, "Back"),
+	bDelete(2, "Delete"),
+	bSettings(3, "Settings"),
+	bNew(4, "New"),
+	bYes(5, "Delete"),
+	bNo(6, "Cancel"),
+	_selected(-1),
+	_confirm(false),
+	_started(false),
+	_divider(0),
+	_listTop(30),
+	_scroll(0),
+	_dragging(false),
+	_moved(false),
+	_dragY(0),
+	_dragScroll(0)
 {
-	bDelete.active = false;
-
-	// Delete button
-	ImageDef def;
-	def.name = "gui/touchgui.png";
-	def.width = 34;
-	def.height = 26;
-
-	def.setSrc(IntRectangle(150, 0, (int)def.width, (int)def.height));
-	bDelete.setImageDef(def, true);
-
-	// Create new, and Back button
-/*
-	def.src.y = 26; // @  0, 26
-	def.src.w = def.w = 66; // 66, 26 size
-	bBack.setImageDef(def, true);
-	bCreate.setImageDef(def, true);
-*/
-}
-
-SelectWorldScreen::~SelectWorldScreen()
-{
-	delete worldsList;
 }
 
 void SelectWorldScreen::init()
 {
-	worldsList = new TouchWorldSelectionList(minecraft, width, height);
-	loadLevelSource();
-	worldsList->commit();
-
-	buttons.push_back(&bDelete);
-	buttons.push_back(&bCreate);
-	buttons.push_back(&bBack);
-	buttons.push_back(&bHeader);
-
-	_mouseHasBeenUp = !Mouse::getButtonState(MouseAction::ACTION_LEFT);
-
-	tabButtons.push_back(&bWorldView);
-	tabButtons.push_back(&bDelete);
-	tabButtons.push_back(&bCreate);
-	tabButtons.push_back(&bBack);
+	::Button* all[] = { &bBack, &bDelete, &bSettings, &bNew, &bYes, &bNo };
+	for (int i = 0; i < 6; ++i) buttons.push_back(all[i]);
+	reload();
 }
 
-void SelectWorldScreen::setupPositions() {
-	//#ifdef ANDROID
-	bCreate.y =	0;
-	bBack.y   = 0;
-	bHeader.y = 0;
-	bDelete.y = height - 30;
-
-	// Center buttons
-	bDelete.x   = (width - bDelete.width) / 2;
-	bCreate.x   = width - bCreate.width;//width / 2					- bCreate.w / 2;
-	bBack.x     = 0;//width / 2 + 4 + bCreate.w - bBack.w / 2;
-	bHeader.x   = bBack.width;
-	bHeader.width   = width - (bBack.width + bCreate.width);
-	bHeader.height   = bCreate.height;
-}
-
-void SelectWorldScreen::buttonClicked(Button* button)
+void SelectWorldScreen::reload()
 {
-	if (button->id == bCreate.id) {
-		if (_state == _STATE_DEFAULT && !_hasStartedLevel) {
-			minecraft->platform()->createUserInput(DialogDefinitions::DIALOG_CREATE_NEW_WORLD);
-			_state = _STATE_CREATEWORLD;
-		}
+	LevelSummaryList levels;
+	minecraft->getLevelSource()->getLevelList(levels);
+	std::sort(levels.begin(), levels.end());
+
+	_worlds.clear();
+	for (unsigned int i = 0; i < levels.size(); ++i) {
+		if (levels[i].id == LevelStorageSource::TempLevelId) continue;
+		Entry e;
+		e.level = levels[i];
+		e.date = formatDate((time_t)levels[i].lastPlayed);
+		e.size = formatSize(folderSize(worldDir(minecraft, levels[i].id)));
+		_worlds.push_back(e);
 	}
-	if (button->id == bDelete.id) {
-		if (isIndexValid(worldsList->selectedItem)) {
-			LevelSummary level = worldsList->levels[worldsList->selectedItem];
-			LOGI("level: %s, %s\n", level.id.c_str(), level.name.c_str());
-			minecraft->setScreen( new TouchDeleteWorldScreen(level) );
-		}
+	_selected = _worlds.empty() ? -1 : 0;
+	_scroll = 0;
+}
+
+void SelectWorldScreen::setupPositions()
+{
+	_divider = width * 2 / 3;
+
+	if (_confirm) {
+		hide(bBack); hide(bDelete); hide(bSettings); hide(bNew);
+		const int w = Mth::Min(120, width / 2 - 12);
+		place(bYes, width / 2 - w - 4, height / 2 + 10, w, 32);
+		place(bNo,  width / 2 + 4,     height / 2 + 10, w, 32);
+		return;
 	}
+	hide(bYes); hide(bNo);
+
+	place(bBack, 4, 3, 60, 24);
+
+	const int x = _divider + 6;
+	const int w = width - x - 6;
+	const int usable = height - 6 * 2 - 6 * 2;
+	const int h1 = usable * 22 / 100;
+	const int h2 = usable * 30 / 100;
+	place(bDelete,   x, 6,           w, h1);
+	place(bSettings, x, 12 + h1,     w, h2);
+	place(bNew,      x, 18 + h1 + h2, w, usable - h1 - h2);
+}
+
+void SelectWorldScreen::tick()
+{
+	bDelete.active = !_confirm && _selected >= 0;
+}
+
+void SelectWorldScreen::buttonClicked(::Button* button)
+{
 	if (button->id == bBack.id) {
 		minecraft->cancelLocateMultiplayer();
 		minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
 	}
-	if (button->id == bWorldView.id) {
-		// Try to "click" the item in the middle
-		worldsList->selectItem( worldsList->getItemAtPosition(width/2, height/2), false );
+	else if (button->id == bSettings.id) {
+		minecraft->setScreen(new OptionsScreen());
 	}
+	else if (button->id == bNew.id) {
+		minecraft->setScreen(new CreateWorldScreen());
+	}
+	else if (button->id == bDelete.id && _selected >= 0) {
+		_confirm = true;
+		setupPositions();
+	}
+	else if (button->id == bNo.id) {
+		_confirm = false;
+		setupPositions();
+	}
+	else if (button->id == bYes.id && _selected >= 0) {
+		minecraft->getLevelSource()->deleteLevel(_worlds[_selected].level.id);
+		_confirm = false;
+		reload();
+		setupPositions();
+	}
+}
+
+void SelectWorldScreen::mouseClicked(int x, int y, int buttonNum)
+{
+	if (!_confirm && buttonNum == MouseAction::ACTION_LEFT && x < _divider && y >= _listTop) {
+		_dragging = true;
+		_moved = false;
+		_dragY = y;
+		_dragScroll = _scroll;
+	}
+	Screen::mouseClicked(x, y, buttonNum);
+}
+
+void SelectWorldScreen::mouseReleased(int x, int y, int buttonNum)
+{
+	if (_dragging && buttonNum == MouseAction::ACTION_LEFT) {
+		_dragging = false;
+		if (Mth::abs((float)(y - _dragY)) > 6) _moved = true;
+		if (!_moved && x < _divider && y >= _listTop) {
+			const int index = (int)((y - _listTop + _scroll) / ROW_H);
+			if (index >= 0 && index < (int)_worlds.size()) {
+				// First tap selects, a tap on the selected world plays it.
+				if (index == _selected) { playSelected(); return; }
+				_selected = index;
+			}
+		}
+	}
+	Screen::mouseReleased(x, y, buttonNum);
+}
+
+void SelectWorldScreen::playSelected()
+{
+	if (_started || _selected < 0) return;
+	_started = true;
+	const LevelSummary level = _worlds[_selected].level;
+	minecraft->selectLevel(level.id, level.name, LevelSettings::None());
+	minecraft->hostMultiplayer();
+	minecraft->setScreen(new ProgressScreen());
+}
+
+void SelectWorldScreen::updateDrag()
+{
+	if (!_dragging || !Mouse::isButtonDown(MouseAction::ACTION_LEFT)) return;
+	int mx = Mouse::getX();
+	int my = Mouse::getY();
+	toGUICoordinate(mx, my);
+	if (Mth::abs((float)(my - _dragY)) > 6) _moved = true;
+	if (_moved) _scroll = _dragScroll - (my - _dragY);
+}
+
+void SelectWorldScreen::clampScroll()
+{
+	const float max = (float)Mth::Max(0, (int)_worlds.size() * ROW_H - (height - _listTop));
+	if (_scroll > max) _scroll = max;
+	if (_scroll < 0) _scroll = 0;
+}
+
+void SelectWorldScreen::renderList()
+{
+	if (_worlds.empty()) {
+		drawCenteredString(font, "No worlds yet", _divider / 2, height / 2, 0xffa0a0a0);
+		return;
+	}
+
+	const int mw = minecraft->width, mh = minecraft->height;
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(0, 0, _divider * mw / width, mh - _listTop * mh / height);
+
+	for (unsigned int i = 0; i < _worlds.size(); ++i) {
+		const int y = _listTop + (int)i * ROW_H - (int)_scroll;
+		if (y + ROW_H < _listTop || y > height) continue;
+
+		const Entry& e = _worlds[i];
+		if ((int)i == _selected) {
+			fill(3, y, _divider - 3, y + ROW_H, 0xffffffff);
+			fill(4, y + 1, _divider - 4, y + ROW_H - 1, 0xff202020);
+		}
+
+		const float ix = 7, iy = (float)y + 3;
+		minecraft->textures->loadAndBindTexture("gui/default_world.png");
+		glColor4f2(1, 1, 1, 1);
+		Tesselator& t = Tesselator::instance;
+		t.begin();
+			t.color(0xffffffff);
+			t.vertexUV(ix,        iy,        blitOffset, 0, 0);
+			t.vertexUV(ix,        iy + ICON, blitOffset, 0, 1);
+			t.vertexUV(ix + ICON, iy + ICON, blitOffset, 1, 1);
+			t.vertexUV(ix + ICON, iy,        blitOffset, 1, 0);
+		t.draw();
+
+		const int tx = 7 + ICON + 6;
+		std::string name = e.level.name;
+		while (name.length() > 1 && font->width(name) > _divider - tx - 6)
+			name.erase(name.length() - 1);
+
+		drawString(font, name, tx, y + 4, 0xffffffff);
+		drawString(font, LevelSettings::gameTypeToString(e.level.gameType), tx, y + 14, 0xffa0a0a0);
+		drawString(font, e.date, tx, y + 24, 0xffa0a0a0);
+		drawString(font, e.size, tx, y + 34, 0xffa0a0a0);
+	}
+
+	glDisable(GL_SCISSOR_TEST);
+}
+
+void SelectWorldScreen::render(int xm, int ym, float a)
+{
+	renderBackground();
+
+	if (_confirm && _selected >= 0) {
+		drawCenteredString(font, "Delete this world?", width / 2, height / 2 - 28, 0xffffffff);
+		drawCenteredString(font, "'" + _worlds[_selected].level.name + "' will be lost forever!",
+			width / 2, height / 2 - 12, 0xffff5555);
+	} else {
+		updateDrag();
+		clampScroll();
+		renderList();
+		fill(0, _listTop - 1, _divider, _listTop, 0xff808080);
+		fill(_divider, 0, _divider + 2, height, 0xff808080);
+	}
+
+	Screen::render(xm, ym, a);
 }
 
 bool SelectWorldScreen::handleBackEvent(bool isDown)
 {
-	if (!isDown)
-	{
-		minecraft->cancelLocateMultiplayer();
-		minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
+	if (!isDown) {
+		if (_confirm) {
+			_confirm = false;
+			setupPositions();
+		} else {
+			minecraft->cancelLocateMultiplayer();
+			minecraft->screenChooser.setScreen(SCREEN_STARTMENU);
+		}
 	}
 	return true;
 }
 
-bool SelectWorldScreen::isIndexValid( int index )
+bool SelectWorldScreen::isInGameScreen() { return true; }
+
+//
+// Create world
+//
+CreateWorldScreen::CreateWorldScreen()
+:	bBack(1, "Back"),
+	bSurvival(2, ""),
+	bCreative(3, ""),
+	bMods(4, "Mods"),
+	bSize(5, ""),
+	bCreate(6, "Create World"),
+	bOk(7, "OK"),
+	tName(8, "New World"),
+	tSeed(9, ""),
+	_isCreative(false),
+	_showMods(false),
+	_started(false),
+	_sizeIndex(0)
 {
-	return worldsList && index >= 0 && index < worldsList->getNumberOfItems() - 1;
+	tName.placeholder = "World name";
+	tSeed.placeholder = "Seed";
 }
 
-static char ILLEGAL_FILE_CHARACTERS[] = {
-	'/', '\n', '\r', '\t', '\0', '\f', '`', '?', '*', '\\', '<', '>', '|', '\"', ':'
-};
-
-void SelectWorldScreen::tick()
+void CreateWorldScreen::init()
 {
-	if (_state == _STATE_CREATEWORLD) {
-		#if defined(RPI)
-			std::string levelId = getUniqueLevelName("perf");
-			//int seed = Util::hashCode("/r/Minecraft");
-			LevelSettings settings(getEpochTimeS(), GameType::Creative);
-			minecraft->selectLevel(levelId, levelId, settings);
-			minecraft->hostMultiplayer();
-			minecraft->setScreen(new ProgressScreen());
-			_hasStartedLevel = true;
-		#elif defined(WIN32)
-			std::string name = getUniqueLevelName("perf");
-			minecraft->setScreen(new SimpleChooseLevelScreen(name));
-		#else
-			int status = minecraft->platform()->getUserInputStatus();
-            //LOGI("Status is: %d\n", status);
-			if (status > -1) {
-				if (status == 1) {
-					StringVector sv = minecraft->platform()->getUserInput();
-					
-					// Read the level name.
-					// 1) Trim name 2) Remove all bad chars 3) Append '-' chars 'til the name is unique
-					std::string levelName = Util::stringTrim(sv[0]);
-					std::string levelId = levelName;
+	::Button* all[] = { &bBack, &bSurvival, &bCreative, &bMods, &bSize, &bCreate, &bOk };
+	for (int i = 0; i < 7; ++i) buttons.push_back(all[i]);
+	textBoxes.push_back(&tName);
+	textBoxes.push_back(&tSeed);
+}
 
-					for (int i = 0; i < sizeof(ILLEGAL_FILE_CHARACTERS) / sizeof(char); ++i)
-						levelId = Util::stringReplace(levelId, std::string(1, ILLEGAL_FILE_CHARACTERS[i]), "");
-                    if ((int)levelId.length() == 0) {
-                        levelId = "no_name";
-                    }
-					levelId = getUniqueLevelName(levelId);
+void CreateWorldScreen::setupPositions()
+{
+	char label[32];
+	const int n = WORLD_SIZES[_sizeIndex];
+	snprintf(label, sizeof(label), "%dx%dx128", n, n);
+	bSize.msg = label;
 
-					// Read the seed
-					int seed = getEpochTimeS();
-					if (sv.size() >= 2) {
-						std::string seedString = Util::stringTrim(sv[1]);
-						if (seedString.length() > 0) {
-							int tmpSeed;
-							// Try to read it as an integer
-							if (sscanf(seedString.c_str(), "%d", &tmpSeed) > 0) {
-								seed = tmpSeed;
-							} // Hash the "seed"
-							else {
-								seed = Util::hashCode(seedString);
-							}
-						}
-					}
-#if defined(MC_WASM)
-					// The mode is not the dialog's business. Android and iOS put
-					// it there because their dialog was a native multi-field
-					// sheet; a browser has no such thing, and squeezing it into a
-					// second popup with OK and Cancel for two game modes is worse
-					// than what the game already ships -- SimpleChooseLevelScreen
-					// is a real screen with two labelled buttons, and the Windows
-					// build has always used it. Hand off to it with the name and
-					// seed already collected.
-					LOGI("Choosing a mode for level id '%s', name '%s', seed '%d'\n", levelId.c_str(), levelName.c_str(), seed);
-					_state = _STATE_DEFAULT;
-					worldsList->hasPickedLevel = false;
-					worldsList->pickedIndex = -1;
-					// Deletes this screen, so nothing may touch it afterwards.
-					minecraft->setScreen(new SimpleChooseLevelScreen(levelId, levelName, seed));
-					return;
-#else
-					// Read the game mode
-					bool isCreative = true;
-					if (sv.size() >= 3 && sv[2] == "survival")
-						isCreative = false;
+	if (_showMods) {
+		hide(bBack); hide(bSurvival); hide(bCreative);
+		hide(bMods); hide(bSize); hide(bCreate);
+		tName.x = tSeed.x = OFFSCREEN;
+		place(bOk, width / 2 - 50, height / 2 + 10, 100, 30);
+		return;
+	}
+	hide(bOk);
 
-					// Start a new level with the given name and seed
-					LOGI("Creating a level with id '%s', name '%s' and seed '%d'\n", levelId.c_str(), levelName.c_str(), seed);
-					LevelSettings settings(seed, isCreative? GameType::Creative : GameType::Survival);
-					minecraft->selectLevel(levelId, levelName, settings);
-					minecraft->hostMultiplayer();
-					minecraft->setScreen(new ProgressScreen());
-					_hasStartedLevel = true;
-#endif
-				}
-				_state = _STATE_DEFAULT;
-				// Reset the world list
-				worldsList->hasPickedLevel = false;
-				worldsList->pickedIndex = -1;
-			}
-		#endif
+	const int m = 8, gap = 8, top = 42;
+	const int s = Mth::Min(32, (height - top - 2 * gap - 4) / 3);
 
-		worldsList->hasPickedLevel = false;
+	place(bBack, 4, 3, 60, 24);
+
+	// The soft keyboard covers the lower half: lift SEED while typing in it.
+	const bool lifted = tSeed.focused;
+	const int seedY = lifted ? top : top + s + gap;
+
+	tName.x = lifted ? OFFSCREEN : m;
+	tName.y = top;
+	tName.w = width - 3 * m - (2 * s + 4);
+	tName.h = s;
+
+	if (lifted) {
+		hide(bSurvival); hide(bCreative);
+	} else {
+		place(bSurvival, width - m - 2 * s - 4, top, s, s);
+		place(bCreative, width - m - s,         top, s, s);
+	}
+
+	tSeed.x = m;
+	tSeed.y = seedY;
+	tSeed.w = width * 48 / 100;
+	tSeed.h = s;
+	place(bMods, m + tSeed.w + m, seedY, width * 28 / 100, s);
+
+	const int y3 = seedY + s + gap;
+	place(bSize, m, y3, width * 36 / 100, s);
+	place(bCreate, m + bSize.width + m, y3, width - bSize.width - 3 * m, s);
+}
+
+void CreateWorldScreen::tick()
+{
+	// Never move buttons between a press and its release.
+	if (!Mouse::isButtonDown(MouseAction::ACTION_LEFT))
+		setupPositions();
+}
+
+void CreateWorldScreen::mouseClicked(int x, int y, int buttonNum)
+{
+	Screen::mouseClicked(x, y, buttonNum); // focuses or blurs the fields
+	if (focusedTextBox()) SDL_StartTextInput();
+	else SDL_StopTextInput();
+}
+
+void CreateWorldScreen::buttonClicked(::Button* button)
+{
+	if (button->id == bBack.id) {
+		minecraft->screenChooser.setScreen(SCREEN_SELECTWORLD);
+		return;
+	}
+	if (button->id == bCreate.id) {
+		createWorld();
+		return;
+	}
+	if (button->id == bSurvival.id) _isCreative = false;
+	if (button->id == bCreative.id) _isCreative = true;
+	if (button->id == bSize.id)     _sizeIndex = (_sizeIndex + 1) % SIZE_COUNT;
+	if (button->id == bMods.id)     _showMods = true;
+	if (button->id == bOk.id)       _showMods = false;
+	setupPositions();
+}
+
+void CreateWorldScreen::createWorld()
+{
+	if (_started) return;
+	_started = true;
+	lostFocus();
+	SDL_StopTextInput();
+
+	std::string levelName = Util::stringTrim(tName.text);
+	if (levelName.empty()) levelName = "New World";
+
+	// The folder name: no characters that are illegal in a path.
+	std::string levelId;
+	const std::string illegal = "/\n\r\t\f`?*\\<>|\":";
+	for (unsigned int i = 0; i < levelName.length(); ++i)
+		if (illegal.find(levelName[i]) == std::string::npos)
+			levelId += levelName[i];
+	while (!levelId.empty() && levelId[0] == '.') levelId.erase(0, 1);
+	if (levelId.empty()) levelId = "no_name";
+
+	LevelSummaryList levels;
+	minecraft->getLevelSource()->getLevelList(levels);
+	std::set<std::string> used;
+	for (unsigned int i = 0; i < levels.size(); ++i)
+		used.insert(levels[i].id);
+	while (used.count(levelId)) levelId += "-";
+
+	int seed = getEpochTimeS();
+	const std::string seedString = Util::stringTrim(tSeed.text);
+	if (!seedString.empty()) {
+		int number;
+		if (sscanf(seedString.c_str(), "%d", &number) > 0) seed = number;
+		else seed = Util::hashCode(seedString);
+	}
+
+	LevelSettings settings(seed, _isCreative ? GameType::Creative : GameType::Survival);
+	minecraft->selectLevel(levelId, levelName, settings);
+
+	// The chosen size is stored beside the world for the generator to read.
+	const std::string dir = worldDir(minecraft, levelId);
+	mkdir(dir.c_str(), 0755);
+	if (FILE* f = fopen((dir + "/worldsize.txt").c_str(), "w")) {
+		fprintf(f, "%d %d 128\n", WORLD_SIZES[_sizeIndex], WORLD_SIZES[_sizeIndex]);
+		fclose(f);
+	}
+
+	minecraft->hostMultiplayer();
+	minecraft->setScreen(new ProgressScreen());
+}
+
+void CreateWorldScreen::render(int xm, int ym, float a)
+{
+	renderBackground();
+
+	if (_showMods) {
+		drawCenteredString(font, "No mods installed", width / 2, height / 2 - 14, 0xffffffff);
+		Screen::render(xm, ym, a);
 		return;
 	}
 
-	worldsList->tick();
+	drawCenteredString(font, "Create World", width / 2, 11, 0xffffffff);
+	fill(0, 29, width, 30, 0xff808080);
 
-	if (worldsList->hasPickedLevel) {
-		if (worldsList->pickedIndex == worldsList->levels.size()) {
-			worldsList->hasPickedLevel = false;
-			minecraft->platform()->createUserInput(DialogDefinitions::DIALOG_CREATE_NEW_WORLD);
-			_state = _STATE_CREATEWORLD;
+	::Button& sel = _isCreative ? (::Button&)bCreative : (::Button&)bSurvival;
+	if (sel.active)
+		fill(sel.x - 2, sel.y - 2, sel.x + sel.width + 2, sel.y + sel.height + 2, 0xff55ff55);
+
+	Screen::render(xm, ym, a);
+
+	if (!bSurvival.active) return; // hidden while the seed field is lifted
+
+	const int mid = (bSurvival.x + bCreative.x + bCreative.width) / 2;
+	drawCenteredString(font, "GAMEMODE", mid, bSurvival.y - 11, 0xffffffff);
+
+	// Heart, 9x8 pixel art
+	static const char* HEART[8] = {
+		".XX...XX.", "XXXX.XXXX", "XXXXXXXXX", "XXXXXXXXX",
+		".XXXXXXX.", "..XXXXX..", "...XXX...", "....X...." };
+	// Sword, 9x9: blade, guard, handle
+	static const char* SWORD[9] = {
+		".......WW", "......WWW", ".....WWW.", "B...WWW..", ".B.WWW...",
+		"..BWW....", "..BB.....", ".bb.B....", "bb......." };
+
+	const int p = Mth::Max(1, bSurvival.width / 13);
+	int ox = bSurvival.x + (bSurvival.width - 9 * p) / 2;
+	int oy = bSurvival.y + (bSurvival.height - 8 * p) / 2;
+	for (int r = 0; r < 8; ++r)
+		for (int c = 0; c < 9; ++c)
+			if (HEART[r][c] == 'X')
+				fill(ox + c * p, oy + r * p, ox + (c + 1) * p, oy + (r + 1) * p, 0xffff3030);
+
+	ox = bCreative.x + (bCreative.width - 9 * p) / 2;
+	oy = bCreative.y + (bCreative.height - 9 * p) / 2;
+	for (int r = 0; r < 9; ++r)
+		for (int c = 0; c < 9; ++c) {
+			const char k = SWORD[r][c];
+			if (k == '.') continue;
+			const int color = k == 'W' ? 0xff70e0e0 : (k == 'B' ? 0xff303030 : 0xff8b5a2b);
+			fill(ox + c * p, oy + r * p, ox + (c + 1) * p, oy + (r + 1) * p, color);
+		}
+}
+
+void CreateWorldScreen::removed()
+{
+	lostFocus();
+	SDL_StopTextInput();
+}
+
+bool CreateWorldScreen::handleBackEvent(bool isDown)
+{
+	if (!isDown) {
+		if (_showMods) {
+			_showMods = false;
+			setupPositions();
+		} else if (focusedTextBox()) {
+			lostFocus();
+			SDL_StopTextInput();
 		} else {
-			minecraft->selectLevel(worldsList->pickedLevel.id, worldsList->pickedLevel.name, LevelSettings::None());
-			minecraft->hostMultiplayer();
-			minecraft->setScreen(new ProgressScreen());
-			_hasStartedLevel = true;
-			return;
+			minecraft->screenChooser.setScreen(SCREEN_SELECTWORLD);
 		}
 	}
-
-	// copy the currently selected item
-	LevelSummary selectedWorld;
-	//bool hasSelection = false;
-	if (isIndexValid(worldsList->selectedItem))
-	{
-		selectedWorld = worldsList->levels[worldsList->selectedItem];
-		//hasSelection = true;
-	}
-
-	bDelete.active = isIndexValid(worldsList->selectedItem);
+	return true;
 }
 
-void SelectWorldScreen::render( int xm, int ym, float a )
-{
-	//Performance::watches.get("sws-full").start();
-	//Performance::watches.get("sws-renderbg").start();
-	renderBackground();
-	//Performance::watches.get("sws-renderbg").stop();
-	//Performance::watches.get("sws-worlds").start();
+bool CreateWorldScreen::isInGameScreen() { return true; }
 
-	worldsList->setComponentSelected(bWorldView.selected);
-
-	if (_mouseHasBeenUp)
-		worldsList->render(xm, ym, a);
-	else {
-		worldsList->render(0, 0, a);
-		_mouseHasBeenUp = !Mouse::getButtonState(MouseAction::ACTION_LEFT);
-	}
-
-	//Performance::watches.get("sws-worlds").stop();
-	//Performance::watches.get("sws-screen").start();
-	Screen::render(xm, ym, a);
-	//Performance::watches.get("sws-screen").stop();
-
-	//minecraft->textures->loadAndBindTexture("gui/selectworld/trash.png");
-
-	//Performance::watches.get("sws-string").start();
-	//Performance::watches.get("sws-string").stop();
-
-	//Performance::watches.get("sws-full").stop();
-	//Performance::watches.printEvery(128);
 }
-
-void SelectWorldScreen::loadLevelSource()
-{
-	LevelStorageSource* levelSource = minecraft->getLevelSource();
-	levelSource->getLevelList(levels);
-	std::sort(levels.begin(), levels.end());
-
-	for (unsigned int i = 0; i < levels.size(); ++i) {
-		if (levels[i].id != LevelStorageSource::TempLevelId)
-			worldsList->levels.push_back( levels[i] );
-	}
-}
-
-
-std::string SelectWorldScreen::getUniqueLevelName( const std::string& level )
-{
-	std::set<std::string> Set;
-	for (unsigned int i = 0; i < levels.size(); ++i)
-		Set.insert(levels[i].id);
-
-	std::string s = level;
-	while ( Set.find(s) != Set.end() )
-		s += "-";
-	return s;
-}
-
-bool SelectWorldScreen::isInGameScreen() { return true;  }
-
-void SelectWorldScreen::keyPressed( int eventKey )
-{
-	if (bWorldView.selected) {
-		if (eventKey == minecraft->options.keyLeft.key)
-			worldsList->stepLeft();
-		if (eventKey == minecraft->options.keyRight.key)
-			worldsList->stepRight();
-	}
-
-	Screen::keyPressed(eventKey);
-}
-
-//
-// Delete World Screen
-//
-TouchDeleteWorldScreen::TouchDeleteWorldScreen(const LevelSummary& level)
-:	ConfirmScreen(NULL, "Are you sure you want to delete this world?",
-						"'" + level.name + "' will be lost forever!",
-						"Delete", "Cancel", 0),
-	_level(level)
-{
-	tabButtonIndex = 1;
-}
-
-void TouchDeleteWorldScreen::postResult( bool isOk )
-{
-	if (isOk) {
-		LevelStorageSource* storageSource = minecraft->getLevelSource();
-		storageSource->deleteLevel(_level.id);
-	}
-	minecraft->screenChooser.setScreen(SCREEN_SELECTWORLD);
-}
-
-};
