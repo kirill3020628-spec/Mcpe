@@ -33,17 +33,22 @@ public:
 private:
 	void _updateLicense();
 	
-	LargeImageButton bHost;
-	LargeImageButton bJoin;
-	LargeImageButton bOptions;
-	TButton bTest;
+	TButton bHost;    // Singleplayer
+	TButton bJoin;    // Multiplayer
+	TButton bOptions; // Settings
+	TButton bAccount;
+	TButton bMods;
+	TButton bSkin;
+	TButton bExit;
+	TButton bBackground;
 	BuyButton bBuy;
 
 	std::string copyright;
 	int copyrightPosX;
 
 	std::string version;
-	int versionPosX;
+	int titleW;
+	int titleH;
 	std::string signedInAs;
 };
 };

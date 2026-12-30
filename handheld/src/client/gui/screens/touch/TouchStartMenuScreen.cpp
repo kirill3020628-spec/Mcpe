@@ -24,6 +24,63 @@
 #include "../AccountScreen.h"
 #include "../CreateServerScreen.h"
 
+#include <cstdio>
+#include <vector>
+#include <sys/stat.h>
+#ifdef __ANDROID__
+#include <SDL.h>
+#include <jni.h>
+#endif
+
+// Custom menu background: MainActivity writes raw RGBA pixels of this size
+// into the game directory (the native working directory).
+namespace {
+const int BG_W = 1024, BG_H = 512;
+const char* BG_FILE = "custom_bg.rgba";
+GLuint bgTexture = 0;
+time_t bgTime = 0;
+
+void refreshBackground() {
+	struct stat st;
+	if (stat(BG_FILE, &st) != 0 || st.st_size != BG_W * BG_H * 4) {
+		if (bgTexture) glDeleteTextures(1, &bgTexture);
+		bgTexture = 0;
+		return;
+	}
+	if (bgTexture && st.st_mtime == bgTime && glIsTexture(bgTexture)) return;
+
+	std::vector<unsigned char> pixels(BG_W * BG_H * 4);
+	FILE* f = fopen(BG_FILE, "rb");
+	if (!f) return;
+	bool ok = fread(&pixels[0], 1, pixels.size(), f) == pixels.size();
+	fclose(f);
+	if (!ok) return;
+
+	GLint previous = 0; // restored, so the game's texture cache stays valid
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+	if (!bgTexture || !glIsTexture(bgTexture)) glGenTextures(1, &bgTexture);
+	glBindTexture(GL_TEXTURE_2D, bgTexture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, BG_W, BG_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+	glBindTexture(GL_TEXTURE_2D, previous);
+	bgTime = st.st_mtime;
+}
+
+void pickBackground() {
+#ifdef __ANDROID__
+	JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+	jobject activity = (jobject)SDL_AndroidGetActivity();
+	jclass cls = env->GetObjectClass(activity);
+	jmethodID method = env->GetMethodID(cls, "pickBackground", "()V");
+	if (method) env->CallVoidMethod(activity, method);
+	else env->ExceptionClear();
+	env->DeleteLocalRef(cls);
+	env->DeleteLocalRef(activity);
+#endif
+}
+}
+
 //
 // Buy Button implementation
 //
@@ -86,29 +143,19 @@ namespace Touch {
 // Start menu screen implementation
 //
 
-// Some kind of default settings, might be overridden in ::init
 StartMenuScreen::StartMenuScreen()
-:	bHost(    2, "Start Game"),
-	bJoin(    3, "Join Game"),
-	bOptions( 4, "Options"),
-	bBuy(     5),
-	bTest(    9, "Create")
+:	bHost(      2, "Singleplayer"),
+	bJoin(      3, "Multiplayer"),
+	bOptions(   4, "Settings"),
+	bAccount(   6, "@"),
+	bMods(      7, "Mods"),
+	bSkin(      8, "Skin"),
+	bExit(     10, "Quit"),
+	bBackground(11, "Background"),
+	bBuy(       5),
+	titleW(0),
+	titleH(0)
 {
-	ImageDef def;
-	bJoin.width = 75;
-	def.width = def.height = (float) bJoin.width;
-
-	def.setSrc(IntRectangle(0, 26, (int)def.width, (int)def.width));
-	def.name = "gui/touchgui.png";
-	IntRectangle& defSrc = *def.getSrc();
-
-	bOptions.setImageDef(def, true);
-
-	defSrc.y += defSrc.h;
-	bHost.setImageDef(def, true);
-
-	defSrc.y += defSrc.h;
-	bJoin.setImageDef(def, true);
 }
 
 StartMenuScreen::~StartMenuScreen()
@@ -117,15 +164,11 @@ StartMenuScreen::~StartMenuScreen()
 
 void StartMenuScreen::init()
 {
-	buttons.push_back(&bHost);
-	buttons.push_back(&bJoin);
-	buttons.push_back(&bOptions);
-    
-    //buttons.push_back(&bTest);
-
-	tabButtons.push_back(&bHost);
-	tabButtons.push_back(&bJoin);
-	tabButtons.push_back(&bOptions);
+	::Button* all[] = { &bHost, &bAccount, &bJoin, &bMods, &bSkin, &bExit, &bBackground, &bOptions };
+	for (int i = 0; i < 8; ++i) {
+		buttons.push_back(all[i]);
+		tabButtons.push_back(all[i]);
+	}
 
 	#ifdef DEMO_MODE
 		buttons.push_back(&bBuy);
@@ -156,49 +199,62 @@ void StartMenuScreen::init()
 
 	signedInAs.clear();
 	if (minecraft->platform()->canCreateServers()) {
-		// Left (3-people icon) = Friends, Center (world cube) = Worlds, Right (gear) = Options.
-		bJoin.msg = "Friends";
-		bHost.msg = "Worlds";
 		if (minecraft->platform()->hasAccounts()) {
 			std::string acc = minecraft->platform()->accountName();
 			if (!acc.empty()) signedInAs = "Signed in as " + acc;
 		}
 	}
+	// Placeholders: 0.6.1 has no mods or skin selection.
+	bMods.active = bSkin.active = false;
+	bAccount.active = minecraft->platform()->hasAccounts();
 	bJoin.active = bHost.active = bOptions.active = false;
+	refreshBackground();
 }
 
 void StartMenuScreen::setupPositions() {
-	int yBase = 2 + height / 3;
-	int buttonWidth = bHost.width;
-	float spacing = (width - (3.0f * buttonWidth)) / 4;
+	// Title: wide and centred, but never taller than 28% of the screen.
+	titleW = Mth::Min((int)(width * 0.7f), 320);
+	titleH = titleW * 44 / 256;
+	TextureId id = minecraft->textures->loadTexture("gui/title.png");
+	const TextureData* data = minecraft->textures->getTemporaryTextureData(id);
+	if (data) titleH = titleW * data->h / data->w;
+	const int maxH = (int)(height * 0.28f);
+	if (titleH > maxH) {
+		titleW = titleW * maxH / titleH;
+		titleH = maxH;
+	}
 
-	//#ifdef ANDROID
-	bHost.y =	 yBase;
-	bJoin.y =	 yBase;
-	bOptions.y = yBase;
-	//#endif
+	const int gap = 4;
+	const int top = 4 + titleH + 16;
+	const int rowW = Mth::Min((int)(width * 0.4f), 180);
+	const int rowH = Mth::Min(26, (height - top - 6 - 3 * gap) / 4);
+	const int left = (width - rowW) / 2;
 
-	//bTest.x = 0; //width - bTest.w;
-	//bTest.y = height - bTest.h;
+	::Button* all[] = { &bHost, &bAccount, &bJoin, &bMods, &bSkin, &bExit };
+	for (int i = 0; i < 6; ++i) all[i]->height = rowH;
 
-	// Center buttons
-	bJoin.x		= 0*buttonWidth + (int)(1*spacing);
-	bHost.x		= 1*buttonWidth + (int)(2*spacing);
-	bOptions.x	= 2*buttonWidth + (int)(3*spacing);
-	//bBuy.y = bOptions.y - bBuy.h - 6;
-	//bBuy.x = bOptions.x + bOptions.w - bBuy.w;
+	bHost.x = left;                  bHost.y = top;    bHost.width = rowW - rowH - gap;
+	bAccount.x = left + rowW - rowH; bAccount.y = top; bAccount.width = rowH;
+	bJoin.x = left; bJoin.y = top + (rowH + gap);      bJoin.width = rowW;
+	bMods.x = left; bMods.y = top + 2 * (rowH + gap);  bMods.width = (rowW - gap) / 2;
+	bSkin.width = bMods.width; bSkin.x = left + rowW - bSkin.width; bSkin.y = bMods.y;
+	bExit.x = left; bExit.y = top + 3 * (rowH + gap);  bExit.width = rowW;
 
-	bBuy.y = height - bBuy.height - 3;
-	bBuy.x = (width - bBuy.width) / 2;
-    
-    bTest.x = 4;
-    bTest.y = height - bTest.height - 4;
+	const int sideW = Mth::Min(90, left - 8);
+	bBackground.width = bOptions.width = sideW;
+	bBackground.height = bOptions.height = 26;
+	bBackground.x = 4;
+	bOptions.x = width - sideW - 4;
+	bBackground.y = bOptions.y = height - 26 - 13;
+
+	bBuy.x = width - bBuy.width - 3;
+	bBuy.y = 3;
 
 	copyrightPosX = width - minecraft->font->width(copyright) - 1;
-	versionPosX = (width - minecraft->font->width(version)) / 2;// - minecraft->font->width(version) - 2;
 }
 
 void StartMenuScreen::tick() {
+	refreshBackground(); // picks up a new image from the gallery
 	_updateLicense();
 }
 
@@ -239,6 +295,18 @@ void StartMenuScreen::buttonClicked(::Button* button) {
 	{
 		minecraft->setScreen(new OptionsScreen());
 	}
+	if (button->id == bAccount.id)
+	{
+		minecraft->setScreen(new AccountScreen(SCREEN_STARTMENU, SCREEN_STARTMENU));
+	}
+	if (button->id == bExit.id)
+	{
+		minecraft->quit();
+	}
+	if (button->id == bBackground.id)
+	{
+		pickBackground();
+	}
 	if (button->id == bBuy.id)
 	{
 		minecraft->platform()->buyGame();
@@ -250,8 +318,23 @@ bool StartMenuScreen::isInGameScreen() { return false; }
 
 void StartMenuScreen::render( int xm, int ym, float a )
 {
-	renderBackground();
-    
+	if (bgTexture) {
+		GLint previous = 0;
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+		glBindTexture(GL_TEXTURE_2D, bgTexture);
+		glColor4f2(1, 1, 1, 1);
+		Tesselator& b = Tesselator::instance;
+		b.begin();
+			b.vertexUV(0, (float)height, 0, 0, 1);
+			b.vertexUV((float)width, (float)height, 0, 1, 1);
+			b.vertexUV((float)width, 0, 0, 1, 0);
+			b.vertexUV(0, 0, 0, 0, 0);
+		b.draw();
+		glBindTexture(GL_TEXTURE_2D, previous);
+	} else {
+		renderBackground();
+	}
+
     glEnable2(GL_BLEND);
 
 #if defined(RPI)
@@ -266,9 +349,8 @@ void StartMenuScreen::render( int xm, int ym, float a )
 
 		const float x = (float)width / 2;
 		const float y = 4;
-		const float wh = 0.5f * Mth::Min((float)width/2.0f, (float)data->w / 2);
-		const float scale = 2.0f * wh / (float)data->w;
-		const float h = scale * (float)data->h;
+		const float wh = titleW * 0.5f;
+		const float h = (float)titleH;
 
 		// Render title text
 		Tesselator& t = Tesselator::instance;
@@ -280,7 +362,16 @@ void StartMenuScreen::render( int xm, int ym, float a )
 			t.vertexUV(x-wh, y+0, blitOffset, 0, 0);
 		t.draw();
 
-		drawString(font, version, versionPosX, (int)(y+h)+2, /*50,*/ 0xffcccccc);//0x666666);
+		// "Better Edition" plate under the right half of the title
+		const std::string edition = "BETTER EDITION";
+		const int ew = font->width(edition) + 10;
+		const int ex = Mth::Min((int)(x + wh) - ew + 8, width - ew - 2);
+		const int ey = (int)(y + h) - 1;
+		fill(ex - 1, ey - 1, ex + ew + 1, ey + 13, 0xff000000);
+		fill(ex, ey, ex + ew, ey + 12, 0xff4a4a4a);
+		drawString(font, edition, ex + 5, ey + 2, 0xffffff55);
+
+		drawString(font, version, 2, 2, 0xffcccccc);
 		if (!signedInAs.empty())
 			drawString(font, signedInAs, 4, height - 10, 0xffcccccc);
 		drawString(font, copyright, copyrightPosX, height - 10, 0xffffff);
