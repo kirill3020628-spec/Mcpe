@@ -68,7 +68,7 @@ TextureData AppPlatform_sdl::loadTexture(const std::string& filename_, bool text
 		return TextureData();
 	}
 
-	png_set_read_fn(pngPtr, (png_voidp)&source, png_funcReadFile);
+	png_set_read_fn(pngPtr, (png_voidp)&memReader, png_funcReadMem);
 	png_read_info(pngPtr, infoPtr);
 
 	out.w = png_get_image_width(pngPtr, infoPtr);
@@ -107,7 +107,7 @@ TextureData AppPlatform_sdl::loadTexture(const std::string& filename_, bool text
 
 	png_destroy_read_struct(&pngPtr, &infoPtr, (png_infopp)0);
 	delete[] rowPtrs;
-	source.close();
+	
 
 	return out;
 }
