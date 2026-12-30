@@ -497,7 +497,7 @@ int main(int argc, char** argv)
 	// a corner of the screen. A desktop browser at dpr 1 never showed it. The
 	// page's own comment on fitCanvas has the reasoning for staying at CSS
 	// pixels; this is the flag that has to agree with it.
-	Uint32 windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+	Uint32 windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_RESIZABLE;
 #if !defined(__EMSCRIPTEN__)
 	windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
 #endif

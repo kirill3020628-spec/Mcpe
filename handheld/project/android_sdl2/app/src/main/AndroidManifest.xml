@@ -22,7 +22,7 @@
         android:allowBackup="true"
         android:appCategory="game"
         android:hardwareAccelerated="true"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        android:theme="@style/AppFullscreenTheme">
 
         <activity
             android:name=".MainActivity"
