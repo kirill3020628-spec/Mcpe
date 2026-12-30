@@ -37,7 +37,7 @@
     #include "main_rpi.h"
 #endif
 
-#if defined(MC_WASM)
+#if defined(MC_WASM) || defined(MC_SDL2)
     #include "main_sdl.h"
 #endif
 
