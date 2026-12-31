@@ -17,8 +17,8 @@ const int ROW = 12;          // friend list row
 const int OFFSCREEN = -2000;
 
 // Slider stops in chunks, 0 = whole world
-const int CHUNK_STOPS[] = { 2, 4, 6, 8, 10, 12, 14, 0 };
-const int SIM_STOPS[]   = { 2, 4, 6, 8, 10, 0 };
+const int CHUNK_STOPS[] = { 2, 4, 6, 8, 10, 12, 14 };
+const int SIM_STOPS[]   = { 2, 4, 6, 8, 10 };
 
 int stopIndex(const int* stops, int count, int value) {
 	for (int i = 0; i < count; ++i)
@@ -163,12 +163,12 @@ void OptionsScreen::renderRender()
 
 	const bool dragChunks = _dragging && _drag.action == CHUNKS;
 	const bool dragSim = _dragging && _drag.action == SIM;
-	const int chunks = dragChunks ? _dragStop : stopIndex(CHUNK_STOPS, 8, o.chunkDistance);
-	const int sim = dragSim ? _dragStop : stopIndex(SIM_STOPS, 6, o.simulationDistance);
+	const int chunks = dragChunks ? _dragStop : stopIndex(CHUNK_STOPS, 7, o.chunkDistance);
+	const int sim = dragSim ? _dragStop : stopIndex(SIM_STOPS, 5, o.simulationDistance);
 
 	drawString(font, "chunk distance", 6, TOP + 6, 0xffffffff);
 	if (CHUNK_STOPS[chunks] == 0) drawString(font, "whole world", 6, TOP + 16, 0xffffff55);
-	slider(x, TOP, w, 8, chunks, CHUNKS);
+	slider(x, TOP, w, 7, chunks, CHUNKS);
 
 	static const char* LIGHT[] = { "min.", "medium", "high" };
 	drawString(font, "dynamic lights", 6, TOP + rowH + 5, 0xffffffff);
