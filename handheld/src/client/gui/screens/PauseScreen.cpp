@@ -1,204 +1,164 @@
 #include "PauseScreen.h"
-#include "StartMenuScreen.h"
 #include "OptionsScreen.h"
-#include "../components/ImageButton.h"
+#include "../Font.h"
 #include "../../Minecraft.h"
+#include "../../player/LocalPlayer.h"
+#include "../../../world/Difficulty.h"
+#include "../../../world/level/Level.h"
+#include "../../../world/entity/player/Player.h"
 #include "../../../util/Mth.h"
-#include "../../../network/RakNetInstance.h"
-#include "../../../network/ServerSideNetworkHandler.h"
+
+#include <cstdio>
 
 PauseScreen::PauseScreen(bool wasBackPaused)
-:	saveStep(0),
-	visibleTime(0),
-	bContinue(0),
-	bOptions(0),
-	bQuit(0),
-	bQuitAndSaveLocally(0),
-	bServerVisibility(0),
-//	bThirdPerson(0),
-	wasBackPaused(wasBackPaused),
-	bSound(&Options::Option::SOUND, 1, 0),
-	bThirdPerson(&Options::Option::THIRD_PERSON),
-    bHideGui(&Options::Option::HIDE_GUI)
+:	bResume(1, "Resume"),
+	bOptions(2, "Options"),
+	bDifficulty(3, ""),
+	bQuit(4, "Save and quit"),
+	bPause(5, ""),
+	_quitting(false)
 {
-	ImageDef def;
-	def.setSrc(IntRectangle(160, 144, 39, 31));
-	def.name = "gui/touchgui.png";
-	IntRectangle& defSrc = *def.getSrc();
-
-	def.width = defSrc.w * 0.666667f;
-	def.height = defSrc.h * 0.666667f;
-
-	bSound.setImageDef(def, true);
-	defSrc.y += defSrc.h;
-	bThirdPerson.setImageDef(def, true);
-    bHideGui.setImageDef(def, true);
-	//void setImageDef(ImageDef& imageDef, bool setButtonSize);
 }
 
-PauseScreen::~PauseScreen() {
-	delete bContinue;
-	delete bOptions;
-	delete bQuit;
-	delete bQuitAndSaveLocally;
-	delete bServerVisibility;
-//	delete bThirdPerson;
+void PauseScreen::init()
+{
+	Button* all[] = { &bResume, &bOptions, &bDifficulty, &bQuit, &bPause };
+	for (int i = 0; i < 5; ++i) {
+		buttons.push_back(all[i]);
+		tabButtons.push_back(all[i]);
+	}
+	updateDifficultyText();
+	updatePlayers();
 }
 
-void PauseScreen::init() {
-	if (minecraft->useTouchscreen()) {
-		bContinue = new Touch::TButton(1, "Back to game");
-		bQuit = new Touch::TButton(2, "Quit to title");
-		bQuitAndSaveLocally = new Touch::TButton(3, "Quit and copy map");
-		bServerVisibility = new Touch::TButton(4, "");
-		bOptions = new Touch::TButton(6, "Options");
-//		bThirdPerson = new Touch::TButton(5, "Toggle 3:rd person view");
-	} else {
-		bContinue = new Button(1, "Back to game");
-		bQuit = new Button(2, "Quit to title");
-		bQuitAndSaveLocally = new Button(3, "Quit and copy map");
-		bServerVisibility = new Button(4, "");
-		bOptions = new Button(6, "Options");
-//		bThirdPerson = new Button(5, "Toggle 3:rd person view");
+void PauseScreen::setupPositions()
+{
+	const int gap = 6;
+	const int top = height * 18 / 100;
+	const int w = width * 38 / 100;
+	const int h = Mth::Min(32, (height - top - gap - 3 * gap) / 4);
+
+	Button* column[] = { &bResume, &bOptions, &bDifficulty, &bQuit };
+	for (int i = 0; i < 4; ++i) {
+		column[i]->x = width * 36 / 100;
+		column[i]->y = top + i * (h + gap);
+		column[i]->width = w;
+		column[i]->height = h;
 	}
 
-	buttons.push_back(bContinue);
-	buttons.push_back(bOptions);
-	buttons.push_back(bQuit);
+	bPause.width = bPause.height = 26;
+	bPause.x = width - bPause.width - 4;
+	bPause.y = 4;
+}
 
-	bSound.updateImage(&minecraft->options);
-	bThirdPerson.updateImage(&minecraft->options);
-	bHideGui.updateImage(&minecraft->options);
-	buttons.push_back(&bSound);
-	buttons.push_back(&bThirdPerson);
-    //buttons.push_back(&bHideGui);
+void PauseScreen::tick()
+{
+	updatePlayers(); // players may join or leave while the menu is open
+}
 
-	// If Back wasn't pressed, set up additional items (more than Quit to menu
-	// and Back to game) here
-    
-    #if !defined(APPLE_DEMO_PROMOTION) && !defined(RPI)
-	if (true || !wasBackPaused) {
-		if (minecraft->raknetInstance) {
-			if (minecraft->raknetInstance->isServer()) {
-				updateServerVisibilityText();
-				buttons.push_back(bServerVisibility);
-			}
-			else {
-                #if !defined(DEMO_MODE)
-                buttons.push_back(bQuitAndSaveLocally);
-				#endif
-			}
-		}
-	}
-    #endif
-//	buttons.push_back(bThirdPerson);
+void PauseScreen::updateDifficultyText()
+{
+	const int difficulty = minecraft->options.difficulty;
+	const char* name = "Peaceful";
+	if (difficulty == Difficulty::EASY)   name = "Easy";
+	if (difficulty == Difficulty::NORMAL) name = "Normal";
+	if (difficulty == Difficulty::HARD)   name = "Hard";
+	bDifficulty.msg = std::string("Difficulty: ") + name;
+}
 
-	for (unsigned int i = 0; i < buttons.size(); ++i) {
-		if (buttons[i] == &bSound) continue;
-		if (buttons[i] == &bThirdPerson) continue;
-		if (buttons[i] == &bHideGui) continue;
-		tabButtons.push_back(buttons[i]);
+void PauseScreen::updatePlayers()
+{
+	_players.clear();
+
+	std::string local;
+	if (minecraft->player) local = minecraft->player->name;
+	if (local.empty()) local = minecraft->options.username;
+	_players.push_back(local);
+
+	if (!minecraft->level) return;
+	for (unsigned int i = 0; i < minecraft->level->players.size(); ++i) {
+		Player* player = minecraft->level->players[i];
+		if (player && player != minecraft->player)
+			_players.push_back(player->name);
 	}
 }
 
-void PauseScreen::setupPositions() {
-    saveStep = 0;
-	int yBase = 16;
+void PauseScreen::buttonClicked(Button* button)
+{
+	if (_quitting) return;
 
-	bContinue->width = bQuit->width = /*bThirdPerson->w =*/ 160;
-	bQuitAndSaveLocally->width = bServerVisibility->width = 160;
-	bOptions->width = 160;
-
-	bContinue->x = (width - bContinue->width) / 2;
-	bContinue->y = yBase + 32 * 1;
-
-	bOptions->x = (width - bOptions->width) / 2;
-	bOptions->y = yBase + 32 * 2;
-
-	bQuit->x = (width - bQuit->width) / 2;
-	bQuit->y = yBase + 32 * 3;
-
-#if APPLE_DEMO_PROMOTION
-    bQuit->y += 16;
-#endif
-
-	bQuitAndSaveLocally->x = bServerVisibility->x = (width - bQuitAndSaveLocally->width) / 2;
-	bQuitAndSaveLocally->y = bServerVisibility->y = yBase + 32 * 4;
-
-	bSound.y = bThirdPerson.y = 8;
-	bSound.x = 4;
-	bThirdPerson.x = bSound.x + 4 + bSound.width;
-	bHideGui.x = bThirdPerson.x + 4 + bThirdPerson.width;
-
-	//bThirdPerson->x = (width - bThirdPerson->w) / 2;
-	//bThirdPerson->y = yBase + 32 * 4;
-}
-
-void PauseScreen::tick() {
-	super::tick();
-	visibleTime++;
-}
-
-void PauseScreen::render(int xm, int ym, float a) {
-	renderBackground();
-
-	//bool isSaving = !minecraft->level.pauseSave(saveStep++);
-	//if (isSaving || visibleTime < 20) {
-	//	float col = ((visibleTime % 10) + a) / 10.0f;
-	//	col = Mth::sin(col * Mth::PI * 2) * 0.2f + 0.8f;
-	//	int br = (int) (255 * col);
-
-	//	drawString(font, "Saving level..", 8, height - 16, br << 16 | br << 8 | br);
-	//}
-
-	drawCenteredString(font, "Game menu", width / 2, 24, 0xffffff);
-
-	super::render(xm, ym, a);
-}
-
-void PauseScreen::buttonClicked(Button* button) {
-	if (button->id == bContinue->id) {
+	if (button->id == bResume.id || button->id == bPause.id) {
 		minecraft->setScreen(NULL);
-		//minecraft->grabMouse();
 	}
-	if (button->id == bOptions->id) {
-		// Close returns here rather than to the title screen, which would mean
-		// leaving the world just to change the mouse sensitivity.
+	else if (button->id == bOptions.id) {
+		// Closing the options comes back here, not to the title screen.
 		minecraft->setScreen(new OptionsScreen(SCREEN_PAUSE));
 	}
-    if (button->id == bQuit->id) {
+	else if (button->id == bDifficulty.id) {
+		int next = minecraft->options.difficulty + 1;
+		if (next < Difficulty::EASY || next > Difficulty::HARD)
+			next = Difficulty::EASY;
+		minecraft->options.set(&Options::Option::DIFFICULTY, next); // also saves
+		if (minecraft->level)
+			minecraft->level->difficulty = next;
+		updateDifficultyText();
+	}
+	else if (button->id == bQuit.id) {
+		_quitting = true;
 		minecraft->leaveGame();
-    }
-	if (button->id == bQuitAndSaveLocally->id) {
-		minecraft->leaveGame(true);
 	}
-
-	if (button->id == bServerVisibility->id) {
-		if (minecraft->raknetInstance && minecraft->netCallback && minecraft->raknetInstance->isServer()) {
-			ServerSideNetworkHandler* ss = (ServerSideNetworkHandler*) minecraft->netCallback;
-			bool allows = !ss->allowsIncomingConnections();
-			ss->allowIncomingConnections(allows);
-
-			updateServerVisibilityText();
-		}
-	}
-
-	if (button->id == OptionButton::ButtonId) {
-		((OptionButton*)button)->toggle(&minecraft->options);
-	}
-
-	//if (button->id == bThirdPerson->id) {
-	//	minecraft->options.thirdPersonView = !minecraft->options.thirdPersonView;
-	//}
 }
 
-void PauseScreen::updateServerVisibilityText()
+bool PauseScreen::handleBackEvent(bool isDown)
 {
-	if (!minecraft->raknetInstance || !minecraft->raknetInstance->isServer())
-		return;
+	if (!isDown && !_quitting)
+		minecraft->setScreen(NULL);
+	return true;
+}
 
-	ServerSideNetworkHandler* ss = (ServerSideNetworkHandler*) minecraft->netCallback;
-	bServerVisibility->msg = ss->allowsIncomingConnections()?
-		"Server is visible"
-	:   "Server is invisible";
+void PauseScreen::renderPlayerList()
+{
+	const int x = 4, y = 4;
+	const int w = width * 28 / 100;
+	const int header = 22;
+	const int rowH = 12;
+	const int bottom = height * 68 / 100;
+
+	// Framed "TAB" header
+	fill(x, y, x + w, y + header, 0xffa0a0a0);
+	fill(x + 1, y + 1, x + w - 1, y + header - 1, 0xc0000000);
+	drawCenteredString(font, "TAB", x + w / 2, y + 7, 0xffffffff);
+
+	// Translucent list
+	const int listTop = y + header + 2;
+	fill(x, listTop, x + w, bottom, 0x80000000);
+
+	const int rows = Mth::Max(1, (bottom - listTop - 4) / rowH);
+	const int count = (int)_players.size();
+	const int shown = count > rows ? rows - 1 : count;
+
+	for (int i = 0; i < shown; ++i) {
+		std::string name = _players[i];
+		while (name.length() > 1 && font->width(name) > w - 8)
+			name.erase(name.length() - 1);
+		drawString(font, name, x + 4, listTop + 4 + i * rowH, 0xffffffff);
+	}
+	if (shown < count) {
+		char more[24];
+		snprintf(more, sizeof(more), "+%d more", count - shown);
+		drawString(font, more, x + 4, listTop + 4 + shown * rowH, 0xffa0a0a0);
+	}
+}
+
+void PauseScreen::render(int xm, int ym, float a)
+{
+	renderBackground();
+	renderPlayerList();
+	Screen::render(xm, ym, a);
+
+	// The "||" icon on the square button
+	const int cx = bPause.x + bPause.width / 2;
+	const int cy = bPause.y + bPause.height / 2;
+	fill(cx - 5, cy - 6, cx - 2, cy + 6, 0xffffffff);
+	fill(cx + 2, cy - 6, cx + 5, cy + 6, 0xffffffff);
 }

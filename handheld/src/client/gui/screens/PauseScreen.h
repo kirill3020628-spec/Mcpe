@@ -1,44 +1,39 @@
-#ifndef NET_MINECRAFT_CLIENT_GUI__PauseScreen_H__
-#define NET_MINECRAFT_CLIENT_GUI__PauseScreen_H__
-
-//package net.minecraft.client.gui;
+#ifndef NET_MINECRAFT_CLIENT_GUI_SCREENS__PauseScreen_H__
+#define NET_MINECRAFT_CLIENT_GUI_SCREENS__PauseScreen_H__
 
 #include "../Screen.h"
-#include "../components/ImageButton.h"
+#include "../components/Button.h"
 
-class Button;
+#include <string>
+#include <vector>
 
 class PauseScreen: public Screen
 {
-	typedef Screen super;
 public:
 	PauseScreen(bool wasBackPaused);
-	~PauseScreen();
 
-	void init();
-	void setupPositions();
+	virtual void init();
+	virtual void setupPositions();
+	virtual void tick();
+	virtual void render(int xm, int ym, float a);
+	virtual bool handleBackEvent(bool isDown);
 
-	void tick();
-	void render(int xm, int ym, float a);
 protected:
-    void buttonClicked(Button* button);
+	virtual void buttonClicked(Button* button);
+
 private:
-	void updateServerVisibilityText();
+	void updateDifficultyText();
+	void updatePlayers();
+	void renderPlayerList();
 
-	int saveStep;
-	int visibleTime;
-	bool wasBackPaused;
+	Touch::TButton bResume;
+	Touch::TButton bOptions;
+	Touch::TButton bDifficulty;
+	Touch::TButton bQuit;
+	Touch::TButton bPause;
 
-	Button* bContinue;
-	Button* bOptions;
-	Button* bQuit;
-	Button* bQuitAndSaveLocally;
-	Button* bServerVisibility;
-//	Button* bThirdPerson;
-
-	OptionButton bSound;
-	OptionButton bThirdPerson;
-    OptionButton bHideGui;
+	std::vector<std::string> _players;
+	bool _quitting;
 };
 
-#endif /*NET_MINECRAFT_CLIENT_GUI__PauseScreen_H__*/
+#endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__PauseScreen_H__*/
