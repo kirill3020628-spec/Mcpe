@@ -116,12 +116,12 @@ delete [] uncompBuf;
 return false;
 }
 delete [] buf;
-*destChunkData = new RakNet::BitStream(uncompBuf, (unsigned int)uncompLen, false);
+*destChunkData = new RakNet::BitStream(uncompBuf, (unsigned int)uncompLen, true);
 delete [] uncompBuf;
 }
 else
 {
-*destChunkData = new RakNet::BitStream(buf, payloadSize, false);
+*destChunkData = new RakNet::BitStream(buf, payloadSize, true);
 delete [] buf;
 }
 return true;
