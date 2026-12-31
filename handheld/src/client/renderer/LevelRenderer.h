@@ -112,6 +112,7 @@ private:
 
 	bool occlusionCheck;
 	int lastViewDistance;
+	int lastChunkDistance;
 
 	int ticks;
     int starList, skyList, darkList;

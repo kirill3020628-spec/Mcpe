@@ -1,6 +1,8 @@
 #include "Options.h"
 #include "OptionStrings.h"
 #include "Minecraft.h"
+#include "User.h"
+#include <algorithm>
 #include "../platform/log.h"
 #include "../world/Difficulty.h"
 #ifndef STANDALONE_SERVER
@@ -31,6 +33,13 @@ void Options::initDefaultValues() {
 	isLeftHanded = false;
 
 	isJoyTouchArea = false;
+
+	chunkDistance = 4;
+	simulationDistance = 4;
+	lightQuality = 0;
+	cloudMode = 0;
+	touchLayout = 0;
+	friends.clear();
 
 	music = 1;
 	sound = 1;
@@ -226,7 +235,8 @@ void Options::update()
 	// including when the options screen closes, so it threw away the render
 	// distance the player had just chosen.
 	StringVector optionStrings = optionsFile.getOptionStrings();
-	for (unsigned int i = 0; i < optionStrings.size(); i += 2) {
+	if (!optionStrings.empty()) friends.clear();
+	for (unsigned int i = 0; i + 1 < optionStrings.size(); i += 2) {
 		const std::string& key = optionStrings[i];
 		const std::string& value = optionStrings[i+1];
 
@@ -291,12 +301,30 @@ void Options::update()
 		// Game
 		if (key == OptionStrings::Game_DifficultyLevel) {
 			readInt(value, difficulty);
-			// Only support peaceful and normal right now
-			if (difficulty != Difficulty::PEACEFUL && difficulty != Difficulty::NORMAL)
+			if (difficulty < Difficulty::PEACEFUL || difficulty > Difficulty::HARD)
 				difficulty = Difficulty::NORMAL;
 		}
+
+		// Keys added by the new options screen
+		int n;
+		if (key == "gfx_chunkdistance" && readInt(value, n) && n >= 0 && n <= 14) setChunkDistance(n);
+		if (key == "game_simulationdistance" && readInt(value, n) && n >= 0 && n <= 10) simulationDistance = n;
+		if (key == "gfx_lightquality" && readInt(value, n) && n >= 0 && n <= 2) {
+			lightQuality = n;
+			ambientOcclusion = n > 0;
+		}
+		if (key == "gfx_clouds" && readInt(value, n) && n >= 0 && n <= 2) cloudMode = n;
+		if (key == "ctrl_touchlayout" && readInt(value, n) && n >= 0 && n <= 1) touchLayout = n;
+		if (key == "mp_friend") {
+			std::string name = value;
+			std::replace(name.begin(), name.end(), '|', ':');
+			friends.push_back(name);
+		}
 	}
-    
+
+	if (username.empty()) username = "Steve";
+	if (minecraft->user) minecraft->user->name = username;
+
 #ifdef __APPLE__
 //    if (minecraft->isSuperFast()) {
 //        viewDistance = (viewDistance>0)? --viewDistance : 0;
@@ -369,6 +397,18 @@ void Options::save()
 
 	// Sound
 	addOptionToSaveOutput(stringVec, OptionStrings::Sound_Volume, sound);
+
+	addOptionToSaveOutput(stringVec, "gfx_chunkdistance", chunkDistance);
+	addOptionToSaveOutput(stringVec, "game_simulationdistance", simulationDistance);
+	addOptionToSaveOutput(stringVec, "gfx_lightquality", lightQuality);
+	addOptionToSaveOutput(stringVec, "gfx_clouds", cloudMode);
+	addOptionToSaveOutput(stringVec, "ctrl_touchlayout", touchLayout);
+	stringVec.push_back(std::string(OptionStrings::Multiplayer_Username) + ":" + username);
+	for (unsigned int i = 0; i < friends.size(); ++i) {
+		std::string name = friends[i];
+		std::replace(name.begin(), name.end(), ':', '|'); // ':' splits key and value
+		stringVec.push_back("mp_friend:" + name);
+	}
 
 	// ...and actually write it. Everything above used to be assembled into
 	// stringVec and then dropped on the floor when the function returned.

@@ -7,6 +7,7 @@
 
 #include <string>
 #include <cstdio>
+#include <vector>
 #include "KeyMapping.h"
 #include "../platform/input/Keyboard.h"
 #include "../util/StringUtils.h"
@@ -161,8 +162,25 @@ public:
     int guiScale;
 	std::string username;
 
+	// Distances are in chunks; 0 means the whole world.
+	int chunkDistance;
+	int simulationDistance; // stored only, the engine does not read it yet
+	int lightQuality;       // 0 min, 1 medium, 2 high
+	int cloudMode;          // 0 2D, 1 3D, 2 off
+	int touchLayout;        // 0 D-pad, 1 normal (jump on the other side)
+	StringVector friends;   // saved nicknames / server addresses
+
+	/** Also picks the viewDistance step that drives fog and the far plane. */
+	void setChunkDistance(int chunks) {
+		chunkDistance = chunks;
+		if (chunks == 0 || chunks > 8) viewDistance = 0;
+		else if (chunks > 4) viewDistance = 1;
+		else if (chunks > 2) viewDistance = 2;
+		else viewDistance = 3;
+	}
+
 	bool serverVisible;
-	bool isJoyTouchArea;
+	bool isJoyTouchArea;    // true: "+" crosshair / split controls
 	bool useTouchScreen;
 	float pixelsPerMillimeter;
     Options(Minecraft* minecraft, const std::string& workingDirectory)

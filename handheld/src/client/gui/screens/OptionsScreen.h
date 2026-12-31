@@ -3,41 +3,63 @@
 
 #include "../Screen.h"
 #include "../components/Button.h"
+#include "../components/TextBox.h"
 #include "ScreenChooser.h"
 
-class ImageButton;
-class OptionsPane;
+#include <string>
+#include <vector>
 
 class OptionsScreen: public Screen
 {
-	typedef Screen super;
-	void init();
-
-	void generateOptionScreens();
-
 public:
-	/** `returnTo` is where the close button goes. Reaching the options from
-	    the pause menu and being dropped back at the title screen would mean
-	    leaving the world, so the caller says where it came from. */
+	/** `returnTo` is where BACK goes. */
 	OptionsScreen(ScreenId returnTo = SCREEN_STARTMENU);
-	~OptionsScreen();
-	void setupPositions();
-	void buttonClicked( Button* button );
-	void render(int xm, int ym, float a);
-	void removed();
-	void selectCategory(int index);
 
-	virtual void mouseClicked( int x, int y, int buttonNum );
-	virtual void mouseReleased( int x, int y, int buttonNum );
+	virtual void init();
+	virtual void setupPositions();
 	virtual void tick();
+	virtual void render(int xm, int ym, float a);
+	virtual void removed();
+	virtual bool handleBackEvent(bool isDown);
+
+protected:
+	virtual void buttonClicked(Button* button);
+	virtual void mouseClicked(int x, int y, int buttonNum);
+	virtual void mouseReleased(int x, int y, int buttonNum);
+
 private:
-	Touch::THeader* bHeader;
-	ImageButton* btnClose;
-	std::vector<Touch::TButton*> categoryButtons;
-	std::vector<OptionsPane*> optionPanes;
-	OptionsPane* currentOptionPane;
-	int selectedCategory;
+	enum Action { LIGHTS, CLOUDS, CHUNKS, SIM, LAYOUT, SENSITIVITY,
+	              TOUCHMODE, ADD_FRIEND, TOGGLE_LIST };
+
+	// A tappable area of the custom-drawn controls, rebuilt every frame
+	struct Zone { int x, y, w, h; Action action; int value; };
+
+	void addZone(int x, int y, int w, int h, Action action, int value);
+	void choice(int x, int y, int w, const char* const* names, int count, int selected, Action action);
+	void slider(int x, int y, int w, int stops, int selected, Action action);
+	void checkbox(int x, int y, bool checked, const char* label);
+	void renderRender();
+	void renderMultiplayer();
+	void renderTouch();
+	void updateDrag(int x);
+	void applyName();
+	void addFriend();
+	void close();
+
+	Touch::TButton bBack, bRender, bMultiplayer, bTouch;
+	TextBox tName, tSearch;
 	ScreenId returnTo;
+
+	int _tab;
+	std::vector<Zone> _zones;
+
+	bool _dragging;
+	Zone _drag;
+	int _dragStop; // slider position while the finger is down
+
+	bool _listOpen, _listPressed, _listMoved;
+	int _listX, _listY, _listW, _listH, _scroll, _pressY, _pressScroll;
+	std::vector<int> _shown; // indices into options.friends
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__OptionsScreen_H__*/

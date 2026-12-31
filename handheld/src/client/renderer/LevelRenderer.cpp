@@ -5,6 +5,7 @@
 #include "Chunk.h"
 #include "TileRenderer.h"
 #include "../Minecraft.h"
+#include "../../world/level/LevelConstants.h"
 #include "../../util/Mth.h"
 #include "../../world/entity/player/Player.h"
 #include "../../world/level/tile/LevelEvent.h"
@@ -48,6 +49,7 @@ LevelRenderer::LevelRenderer( Minecraft* mc)
 	xMaxChunk(0), yMaxChunk(0), zMaxChunk(0),
 
 	lastViewDistance(-1),
+	lastChunkDistance(-1),
 
 	noEntityRenderFrames(2),
 	totalEntities(0),
@@ -157,16 +159,13 @@ void LevelRenderer::allChanged()
 	Tile::leaves_carried->setFancy(mc->options.fancyGraphics);
 	lastViewDistance = mc->options.viewDistance;
 
-	int dist = (512 >> 3) << (3 - lastViewDistance);
-	if (lastViewDistance <= 2 && mc->isPowerVR())
-		dist = (int)((float)dist * 0.8f);
-	LOGI("last: %d, power: %d\n", lastViewDistance, mc->isPowerVR());
+	lastChunkDistance = mc->options.chunkDistance;
 
-	#if defined(RPI)
-		dist *= 0.6f;
-	#endif
-
-	if (dist > 400) dist = 400;
+	// The grid is centred on the player: radius N chunks is a width of 2N.
+	// "Whole world" needs twice the world width to reach across from a corner.
+	int dist = lastChunkDistance * 2 * CHUNK_SIZE;
+	if (lastChunkDistance == 0 || dist > 2 * LEVEL_WIDTH)
+		dist = 2 * LEVEL_WIDTH;
 	/*
 	* if (Minecraft.FLYBY_MODE) { dist = 512 - CHUNK_SIZE * 2; }
 	*/
@@ -302,7 +301,8 @@ void LevelRenderer::resortChunks( int xc, int yc, int zc )
 
 int LevelRenderer::render( Mob* player, int layer, float alpha )
 {
-	if (mc->options.viewDistance != lastViewDistance) {
+	if (mc->options.viewDistance != lastViewDistance
+		|| mc->options.chunkDistance != lastChunkDistance) {
 		allChanged();
 	}
 
@@ -590,7 +590,10 @@ int LevelRenderer::renderChunks( int from, int to, int layer, float alpha )
 
 void LevelRenderer::renderSameAsLast( int layer, float alpha )
 {
+	const bool noFog = mc->options.chunkDistance == 0; // "whole world"
+	if (noFog) glDisable2(GL_FOG);
 	renderList.render();
+	if (noFog) glEnable2(GL_FOG);
 }
 
 void LevelRenderer::tick()
@@ -1031,6 +1034,7 @@ void LevelRenderer::renderSky(float alpha) {
 
 void LevelRenderer::renderClouds( float alpha ) {
 	//if (!mc->level->dimension->isNaturalDimension()) return;
+	if (mc->options.cloudMode == 2) return; // off
 	glEnable2(GL_TEXTURE_2D);
 	glDisable(GL_CULL_FACE);
 	float yOffs = (float) (mc->player->yOld + (mc->player->y - mc->player->yOld) * alpha);
@@ -1062,18 +1066,23 @@ void LevelRenderer::renderClouds( float alpha ) {
 	float yy = /*level.dimension.getCloudHeight()*/ 128 - yOffs + 0.33f;//mc->player->y + 1;
 	float uo = (float) (xo * scale);
 	float vo = (float) (zo * scale);
-	t.begin();
-
-	t.color(cr, cg, cb, 0.8f);
-	for (int xx = -s * d; xx < +s * d; xx += s) {
-		for (int zz = -s * d; zz < +s * d; zz += s) {
-			t.vertexUV((float)xx, yy, (float)zz + s, xx * scale + uo, (zz + s) * scale + vo);
-			t.vertexUV((float)xx + s, yy, (float)zz + s, (xx + s) * scale + uo, (zz + s) * scale + vo);
-			t.vertexUV((float)xx + s, yy, (float)zz, (xx + s) * scale + uo, zz * scale + vo);
-			t.vertexUV((float)xx, yy, (float)zz, xx * scale + uo, zz * scale + vo);
+	// "3D" stacks translucent sheets to give the clouds some thickness.
+	const bool thick = mc->options.cloudMode == 1;
+	const int layers = thick ? 5 : 1;
+	for (int i = 0; i < layers; ++i) {
+		const float h = yy + i;
+		t.begin();
+		t.color(cr, cg, cb, thick ? 0.35f : 0.8f);
+		for (int xx = -s * d; xx < +s * d; xx += s) {
+			for (int zz = -s * d; zz < +s * d; zz += s) {
+				t.vertexUV((float)xx, h, (float)zz + s, xx * scale + uo, (zz + s) * scale + vo);
+				t.vertexUV((float)xx + s, h, (float)zz + s, (xx + s) * scale + uo, (zz + s) * scale + vo);
+				t.vertexUV((float)xx + s, h, (float)zz, (xx + s) * scale + uo, zz * scale + vo);
+				t.vertexUV((float)xx, h, (float)zz, xx * scale + uo, zz * scale + vo);
+			}
 		}
+		t.endOverrideAndDraw();
 	}
-	t.endOverrideAndDraw();
 	glColor4f(1, 1, 1, 1.0f);
 	glDisable(GL_BLEND);
 	glEnable(GL_CULL_FACE);

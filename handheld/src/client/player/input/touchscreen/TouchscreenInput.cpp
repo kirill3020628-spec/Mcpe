@@ -23,7 +23,9 @@ static int cReleased = 0;
 static int cDiscreet = 0;
 static int cPressedPause = 0;
 static int cReleasedPause = 0;
-//static const int AREA_DPAD_N_JUMP = 105;
+
+static int sLayout = 0; // layout the areas were built for
+static float clampUnit(float v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
 
 //
 // TouchscreenInput_TestFps
@@ -137,6 +139,8 @@ void TouchscreenInput_TestFps::onConfigChanged(const Config& c) {
 	const float BaseY = -8 + h - 3.0f * Bh;
 	const float BaseX = _options->isLeftHanded? -8 + w - 3 * Bw
 											:	8 + 0;
+	sLayout = _options->touchLayout;
+
 	// Setup the bounding rectangle
 	_boundingRectangle = RectangleArea(BaseX, BaseY, BaseX + 3 * Bw, BaseY + 3 * Bh);
 
@@ -147,7 +151,10 @@ void TouchscreenInput_TestFps::onConfigChanged(const Config& c) {
 	xx = BaseX + 2 * Bw;
 	aUpRight = new RectangleArea(xx, yy, xx+Bw, yy+Bh);
 
+	// Jump: the middle of the pad, or a button of its own on the other side
 	xx = BaseX + Bw; yy = BaseY + Bh;
+	if (sLayout == 1)
+		xx = _options->isLeftHanded ? 8 + 0.3f * Bw : w - 8 - 1.3f * Bw;
 	_model.addArea(AREA_DPAD_C, aJump = new RectangleArea(xx, yy, xx+Bw, yy+Bh));
 
 	xx = BaseX + Bw; yy = BaseY + 2 * Bh;
@@ -207,6 +214,9 @@ void TouchscreenInput_TestFps::releaseAllKeys()
 
 void TouchscreenInput_TestFps::tick( Player* player )
 {
+	if (sLayout != _options->touchLayout)
+		onConfigChanged(createConfig(_minecraft));
+
 	xa = 0;
 	ya = 0;
 	jumping = false;
@@ -226,92 +236,70 @@ void TouchscreenInput_TestFps::tick( Player* player )
 		int x = Multitouch::getX(p);
 		int y = Multitouch::getY(p);
 
-		if (_boundingRectangle.isInside((float)x, (float)y) && _forward && !isChangingFlightHeight)
-		{
-			float angle = Mth::PI + Mth::atan2(y - _boundingRectangle.centerY(), x - _boundingRectangle.centerX());
-			ya = Mth::sin(angle);
-			xa = Mth::cos(angle);
-			tmpForward = true;
-		}
+		const int areaId = _model.getPointerId(x, y, p);
 
-		int areaId = _model.getPointerId(x, y, p);
-		if (areaId < AREA_DPAD_FIRST)
-		{
-			continue;
-		}
-
-		bool setButton = false;
-
+		bool onJump = areaId == AREA_DPAD_C;
 		if (Multitouch::isPressed(p))
-			_allowHeightChange = (areaId == AREA_DPAD_C);
+			_allowHeightChange = onJump;
 
-        if (areaId == AREA_DPAD_C)
+		// The pad is a 3x3 grid; corners move diagonally.
+		if (_boundingRectangle.isInside((float)x, (float)y))
 		{
-			setButton = true;
-			heldJump = true;
-			// If we're in water or pressed down on the button: jump
-			if (player->isInWater()) {
-				jumping = true;
+			const float cw = (_boundingRectangle._x1 - _boundingRectangle._x0) / 3;
+			const float ch = (_boundingRectangle._y1 - _boundingRectangle._y0) / 3;
+			const int col = Mth::Min(2, (int)((x - _boundingRectangle._x0) / cw));
+			const int row = Mth::Min(2, (int)((y - _boundingRectangle._y0) / ch));
+
+			if (row == 0) {
+				ya += 1;
+				if (col == 1) _buttons[AREA_DPAD_N - AREA_DPAD_FIRST] = true;
+				if (player->isInWater())
+					jumping = true;
+				else if (!isChangingFlightHeight)
+					tmpForward = true;
 			}
-			else if (Multitouch::isPressed(p)) {
+			if (row == 2) {
+				ya -= 1;
+				if (col == 1) _buttons[AREA_DPAD_S - AREA_DPAD_FIRST] = true;
+			}
+			if (col == 0) {
+				xa += 1;
+				if (row == 1) _buttons[AREA_DPAD_W - AREA_DPAD_FIRST] = true;
+			}
+			if (col == 2) {
+				xa -= 1;
+				if (row == 1) _buttons[AREA_DPAD_E - AREA_DPAD_FIRST] = true;
+			}
+		}
+
+		if (onJump)
+		{
+			_buttons[AREA_DPAD_C - AREA_DPAD_FIRST] = true;
+			heldJump = true;
+			if (player->isInWater() || Multitouch::isPressed(p))
 				jumping = true;
-			} // Or if we are walking forward, jump while going forward!
+			else if (sLayout == 1)
+				jumping = !player->abilities.flying;
+			// D-pad: sliding from forward onto jump keeps walking and jumps once
 			else if (_forward && !player->abilities.flying) {
-				areaId = AREA_DPAD_N;
+				tmpForward = true;
 				tmpNorthJump = true;
-				//jumping = true;
 				ya += 1;
 			}
 		}
-
-		if	(areaId == AREA_DPAD_N)
-		{
-			setButton = true;
-			if (player->isInWater())
-				jumping = true;
-			else if (!isChangingFlightHeight)
-				tmpForward = true;
-			ya += 1;
-		}
-		else if (areaId == AREA_DPAD_S && !_forward)
-		{
-			setButton = true;
-            ya -= 1;
-			/*
-            if (Multitouch::isReleased(p)) {
-                float now = getTimeS();
-                if (now - _sneakTapTime < 0.4f) {
-                    ya += 1;
-                    sneaking = !sneaking;
-                    player->setSneaking(sneaking);
-                    _sneakTapTime = -1;
-                } else {
-                    _sneakTapTime = now;
-                }
-            }
-			*/
-        }
-		else if (areaId == AREA_DPAD_W && !_forward)
-		{
-			setButton = true;
-			xa += 1;
-		}
-		else if (areaId == AREA_DPAD_E && !_forward)
-		{
-			setButton = true;
-			xa -= 1;
-		}
 #ifdef MC_TOUCH_PAUSE_BUTTON
-		else if (areaId == AREA_PAUSE) {
+		if (areaId == AREA_PAUSE) {
+			_buttons[AREA_PAUSE - AREA_DPAD_FIRST] = true;
 			if (Multitouch::isReleased(p)) {
-                _minecraft->soundEngine->playUI("random.click", 1, 1);
+				_minecraft->soundEngine->playUI("random.click", 1, 1);
 				_minecraft->screenChooser.setScreen(SCREEN_PAUSE);
-            }
+			}
 		}
 #endif /*MC_TOUCH_PAUSE_BUTTON*/
-		_buttons[areaId - AREA_DPAD_FIRST] = setButton;
 	}
 
+	xa = clampUnit(xa);
+	ya = clampUnit(ya);
 	_forward = tmpForward;
 
 	// Only jump once at a time
@@ -351,20 +339,21 @@ void TouchscreenInput_TestFps::tick( Player* player )
 	_pressedJump = heldJump;
 }
 
-static void drawRectangleArea(Tesselator& t, RectangleArea* a, int ux, int vy, float ssz = 64.0f) {
+static void drawRectangleArea(Tesselator& t, RectangleArea* a, int ux, int vy, float ssz = 64.0f, bool flipY = false) {
 	const float pm = 1.0f / 256.0f;
 	const float sz = ssz * pm;
 	const float uu = (float)(ux) * pm;
-	const float vv = (float)(vy) * pm;
+	const float vTop = (float)(vy) * pm + (flipY ? sz : 0);
+	const float vBottom = (float)(vy) * pm + (flipY ? 0 : sz);
 	const float x0 = a->_x0 * Gui::InvGuiScale;
 	const float x1 = a->_x1 * Gui::InvGuiScale;
 	const float y0 = a->_y0 * Gui::InvGuiScale;
 	const float y1 = a->_y1 * Gui::InvGuiScale;
 
-	t.vertexUV(x0, y1, 0, uu,	vv+sz);
-	t.vertexUV(x1, y1, 0, uu+sz,vv+sz);
-	t.vertexUV(x1, y0, 0, uu+sz,vv);
-	t.vertexUV(x0, y0, 0, uu,	vv);
+	t.vertexUV(x0, y1, 0, uu,	vBottom);
+	t.vertexUV(x1, y1, 0, uu+sz,vBottom);
+	t.vertexUV(x1, y0, 0, uu+sz,vTop);
+	t.vertexUV(x0, y0, 0, uu,	vTop);
 }
 
 static void drawPolygonArea(Tesselator& t, PolygonArea* a, int x, int y) {
@@ -399,6 +388,26 @@ void TouchscreenInput_TestFps::render( float a ) {
 	//glDisable2(GL_TEXTURE_2D);
 
 	rebuild();
+
+	// "+" mode: crosshair in the middle of the screen
+	if (_options->isJoyTouchArea && !_options->hideGui && !_minecraft->screen) {
+		const float cx = _minecraft->width * Gui::InvGuiScale * 0.5f;
+		const float cy = _minecraft->height * Gui::InvGuiScale * 0.5f;
+		Tesselator& t = Tesselator::instance;
+		glDisable2(GL_TEXTURE_2D);
+		t.begin();
+		t.color(0xffffff, 200);
+		const float bars[2][4] = { { cx - 5, cy - 0.5f, cx + 5, cy + 0.5f },
+		                           { cx - 0.5f, cy - 5, cx + 0.5f, cy + 5 } };
+		for (int i = 0; i < 2; ++i) {
+			t.vertex(bars[i][0], bars[i][3], 0);
+			t.vertex(bars[i][2], bars[i][3], 0);
+			t.vertex(bars[i][2], bars[i][1], 0);
+			t.vertex(bars[i][0], bars[i][1], 0);
+		}
+		t.draw();
+		glEnable2(GL_TEXTURE_2D);
+	}
 	//drawArrayVTC(_bufferId, 5 * 2 * 3, 24);
 
 	glDisable2(GL_BLEND);
@@ -431,16 +440,14 @@ void TouchscreenInput_TestFps::rebuild() {
 	const int imageV = 107;
 	const int imageSize = 26;
 
-	bool northDiagonals = !isChangingFlightHeight && (_northJump || _forward);
-
 	// render left button
-	if (northDiagonals || isChangingFlightHeight) t.colorABGR(cDiscreet);
+	if (isChangingFlightHeight) t.colorABGR(cDiscreet);
     else if (isButtonDown(AREA_DPAD_W)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
 	drawRectangleArea(t, aLeft, imageU + imageSize, imageV, (float)imageSize);
 
 	// render right button
-	if (northDiagonals || isChangingFlightHeight) t.colorABGR(cDiscreet);
+	if (isChangingFlightHeight) t.colorABGR(cDiscreet);
 	else if (isButtonDown(AREA_DPAD_E)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
 	drawRectangleArea(t, aRight, imageU + imageSize * 3, imageV, (float)imageSize);
@@ -457,17 +464,22 @@ void TouchscreenInput_TestFps::rebuild() {
 		drawRectangleArea(t, aUp, imageU, imageV, (float)imageSize);
 	}
 	
-	// render diagonals, if available
-	if (northDiagonals)
+	// diagonals: the bottom pair is the top pair mirrored
+	t.colorABGR(isChangingFlightHeight ? cDiscreet : cReleased);
+	drawRectangleArea(t, aUpLeft, imageU, imageV + imageSize, (float)imageSize);
+	drawRectangleArea(t, aUpRight, imageU + imageSize, imageV + imageSize, (float)imageSize);
 	{
-		t.colorABGR(cReleased);
-		drawRectangleArea(t, aUpLeft, imageU, imageV + imageSize, (float)imageSize);
-		drawRectangleArea(t, aUpRight, imageU + imageSize, imageV + imageSize, (float)imageSize);
+		const float x0 = _boundingRectangle._x0, x1 = _boundingRectangle._x1;
+		const float y1 = _boundingRectangle._y1;
+		const float cw = (x1 - x0) / 3, ch = (y1 - _boundingRectangle._y0) / 3;
+		RectangleArea downLeft(x0, y1 - ch, x0 + cw, y1);
+		RectangleArea downRight(x1 - cw, y1 - ch, x1, y1);
+		drawRectangleArea(t, &downLeft, imageU, imageV + imageSize, (float)imageSize, true);
+		drawRectangleArea(t, &downRight, imageU + imageSize, imageV + imageSize, (float)imageSize, true);
 	}
 
 	// render backwards button
-	if (northDiagonals) t.colorABGR(cDiscreet);
-	else if (isButtonDown(AREA_DPAD_S)) t.colorABGR(cPressed);
+	if (isButtonDown(AREA_DPAD_S)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
 	if (isChangingFlightHeight)
 	{
@@ -479,8 +491,7 @@ void TouchscreenInput_TestFps::rebuild() {
 	}
 
 	// render jump / flight button
-	if (_renderFlightImage && northDiagonals) t.colorABGR(cDiscreet);
-	else if (isButtonDown(AREA_DPAD_C)) t.colorABGR(cPressed);
+	if (isButtonDown(AREA_DPAD_C)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
 	if (_renderFlightImage)
 	{
