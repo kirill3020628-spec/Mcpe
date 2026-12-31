@@ -117,6 +117,17 @@ void Gui::render(float a, bool mouseFree, int xMouse, int yMouse) {
 		sprintf(hudBuf, "FPS: %d  XYZ: %.1f / %.1f / %.1f", currentFps,
 			minecraft->player->x, minecraft->player->y - minecraft->player->heightOffset, minecraft->player->z);
 		font->drawShadow(hudBuf, 4, 4, 0xffffff);
+		int bx = screenWidth - 22;
+		int by = 2;
+		int bw = 20;
+		int bh = 20;
+		fill(bx, by, bx + bw, by + bh, 0x80000000);
+		fill(bx, by, bx + bw, by + 1, 0xA0AAAAAA);
+		fill(bx, by + bh - 1, bx + bw, by + bh, 0xA0444444);
+		fill(bx, by, bx + 1, by + bh, 0xA0AAAAAA);
+		fill(bx + bw - 1, by, bx + bw, by + bh, 0xA0444444);
+		fill(bx + 6, by + 5, bx + 9, by + 15, 0xFFFFFFFF);
+		fill(bx + 11, by + 5, bx + 14, by + 15, 0xFFFFFFFF);
 	}
 
 
@@ -197,6 +208,15 @@ RectangleArea Gui::getRectangleArea(int extendSide) {
 
 void Gui::handleClick(int button, int x, int y) {
 	if (button != MouseAction::ACTION_LEFT)	return;
+	{
+		int gx = (int)(x * InvGuiScale);
+		int gy = (int)(y * InvGuiScale);
+		int sw = (int)(minecraft->width * InvGuiScale);
+		if (gx >= sw - 24 && gx <= sw - 2 && gy >= 2 && gy <= 24) {
+			minecraft->pauseGame(false);
+			return;
+		}
+	}
 
 	int slot = getSlotIdAt(x, y);
 	if (slot != -1)
