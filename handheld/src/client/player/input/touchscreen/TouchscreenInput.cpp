@@ -77,10 +77,18 @@ TouchscreenInput_TestFps::TouchscreenInput_TestFps( Minecraft* mc, Options* opti
 	aDown(0),
 	aPause(0),
 	aJump(0),
+	aFlyUp(0),
+	aFlyDown(0),
+	_renderFlightImage(false),
+	_flyUpHeld(false),
+	_flyDownHeld(false),
 	aUpLeft(0),
 	aUpRight(0),
 	_allowHeightChange(false)
 {
+	for (int i = 0; i < MaxPointers; ++i)
+		_buttonPointer[i] = _flyPointer[i] = false;
+
 	releaseAllKeys();
 	onConfigChanged( createConfig(mc) );
 
@@ -102,6 +110,30 @@ void TouchscreenInput_TestFps::clear() {
 
 	delete aUpLeft; aUpLeft = NULL; // @todo: SAFEDEL
 	delete aUpRight; aUpRight = NULL;
+	delete aFlyUp; aFlyUp = NULL;
+	delete aFlyDown; aFlyDown = NULL;
+}
+
+bool TouchscreenInput_TestFps::hitsActionButton(float x, float y) const {
+	if (sLayout != 1 || !aJump || !aFlyUp || !aFlyDown)
+		return false;
+
+	// Same margin as the d-pad gets, so a near miss doesn't place a block
+	const float pad = (aJump->_x1 - aJump->_x0) * 0.05f + 10;
+	const float top    = _renderFlightImage ? aFlyUp->_y0   : aJump->_y0;
+	const float bottom = _renderFlightImage ? aFlyDown->_y1 : aJump->_y1;
+
+	return x >= aJump->_x0 - pad && x <= aJump->_x1 + pad
+		&& y >= top - pad && y <= bottom + pad;
+}
+
+void TouchscreenInput_TestFps::notePointerDown(int pointerId, float x, float y) {
+	if (pointerId >= 0 && pointerId < MaxPointers)
+		_buttonPointer[pointerId] = hitsActionButton(x, y);
+}
+
+bool TouchscreenInput_TestFps::isButtonPointer(int pointerId) const {
+	return pointerId >= 0 && pointerId < MaxPointers && _buttonPointer[pointerId];
 }
 
 bool TouchscreenInput_TestFps::isButtonDown(int areaId) {
@@ -156,6 +188,10 @@ void TouchscreenInput_TestFps::onConfigChanged(const Config& c) {
 	if (sLayout == 1)
 		xx = _options->isLeftHanded ? 8 + 0.3f * Bw : w - 8 - 1.3f * Bw;
 	_model.addArea(AREA_DPAD_C, aJump = new RectangleArea(xx, yy, xx+Bw, yy+Bh));
+
+	// Flight pair for layout 1: stacked, centred where the jump button is
+	aFlyUp   = new RectangleArea(xx, yy - 0.5f*Bh, xx+Bw, yy + 0.5f*Bh);
+	aFlyDown = new RectangleArea(xx, yy + 0.5f*Bh, xx+Bw, yy + 1.5f*Bh);
 
 	xx = BaseX + Bw; yy = BaseY + 2 * Bh;
 	_model.addArea(AREA_DPAD_S, aDown = new RectangleArea(xx, yy, xx+Bw, yy+Bh));
@@ -225,9 +261,14 @@ void TouchscreenInput_TestFps::tick( Player* player )
 	bool heldJump = false;
 	bool tmpForward = false;
 	bool tmpNorthJump = false;
+	bool flyUp = false;
+	bool flyDown = false;
 
 	for (int i = 0; i < 6; ++i)
 		_buttons[i] = false;
+
+	// Decides which buttons are on the right side, for hit tests and drawing
+	_renderFlightImage = player->abilities.flying;
 
 	const int* pointerIds;
 	int pointerCount = Multitouch::getActivePointerIdsThisUpdate(&pointerIds);
@@ -238,7 +279,16 @@ void TouchscreenInput_TestFps::tick( Player* player )
 
 		const int areaId = _model.getPointerId(x, y, p);
 
-		bool onJump = areaId == AREA_DPAD_C;
+		if (Multitouch::isPressed(p)) {
+			notePointerDown(p, (float)x, (float)y);
+			if (p >= 0 && p < MaxPointers)
+				_flyPointer[p] = player->abilities.flying;
+		}
+
+		// Layout 1: only a finger that went down on the button can drive it
+		bool onJump = sLayout == 1
+			? isButtonPointer(p) && hitsActionButton((float)x, (float)y)
+			: areaId == AREA_DPAD_C;
 		if (Multitouch::isPressed(p))
 			_allowHeightChange = onJump;
 
@@ -255,7 +305,7 @@ void TouchscreenInput_TestFps::tick( Player* player )
 				if (col == 1) _buttons[AREA_DPAD_N - AREA_DPAD_FIRST] = true;
 				if (player->isInWater())
 					jumping = true;
-				else if (!isChangingFlightHeight)
+				else if (sLayout == 1 || !isChangingFlightHeight)
 					tmpForward = true;
 			}
 			if (row == 2) {
@@ -272,7 +322,21 @@ void TouchscreenInput_TestFps::tick( Player* player )
 			}
 		}
 
-		if (onJump)
+		if (onJump && sLayout == 1 && player->abilities.flying)
+		{
+			// A finger held since before take-off (double tap) must not descend
+			if (p >= 0 && p < MaxPointers && _flyPointer[p]) {
+				if (y < aFlyDown->_y0) {
+					flyUp = true;
+					// keeps "double tap to stop flying" working
+					if (Multitouch::isPressed(p))
+						jumping = true;
+				} else {
+					flyDown = true;
+				}
+			}
+		}
+		else if (onJump)
 		{
 			_buttons[AREA_DPAD_C - AREA_DPAD_FIRST] = true;
 			heldJump = true;
@@ -313,12 +377,19 @@ void TouchscreenInput_TestFps::tick( Player* player )
 	isChangingFlightHeight = false;
 	wantUp   = isButtonDown(AREA_DPAD_N) && (_allowHeightChange & (_pressedJump | wantUp));
 	wantDown = isButtonDown(AREA_DPAD_S) && (_allowHeightChange & (_pressedJump | wantDown));
-	if (player->abilities.flying && (wantUp || wantDown || (heldJump && !_forward)))
+	if (sLayout == 1) {
+		// The d-pad never changes height here, and you can move while flying up
+		wantUp = flyUp;
+		wantDown = flyDown;
+		isChangingFlightHeight = player->abilities.flying && (wantUp || wantDown);
+	}
+	else if (player->abilities.flying && (wantUp || wantDown || (heldJump && !_forward)))
 	{
 		isChangingFlightHeight = true;
 		ya = 0;
 	}
-	_renderFlightImage = player->abilities.flying;
+	_flyUpHeld = flyUp;
+	_flyDownHeld = flyDown;
 
 #ifdef WIN32
 	if (_keys[KEY_UP]) ya++;
@@ -436,18 +507,21 @@ void TouchscreenInput_TestFps::rebuild() {
 	//t.setAccessMode(Tesselator::ACCESS_DYNAMIC);
 	t.begin();
 
+	// Only the D-pad layout turns its arrows into height buttons
+	const bool padFlight = isChangingFlightHeight && sLayout != 1;
+
 	const int imageU = 0;
 	const int imageV = 107;
 	const int imageSize = 26;
 
 	// render left button
-	if (isChangingFlightHeight) t.colorABGR(cDiscreet);
+	if (padFlight) t.colorABGR(cDiscreet);
     else if (isButtonDown(AREA_DPAD_W)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
 	drawRectangleArea(t, aLeft, imageU + imageSize, imageV, (float)imageSize);
 
 	// render right button
-	if (isChangingFlightHeight) t.colorABGR(cDiscreet);
+	if (padFlight) t.colorABGR(cDiscreet);
 	else if (isButtonDown(AREA_DPAD_E)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
 	drawRectangleArea(t, aRight, imageU + imageSize * 3, imageV, (float)imageSize);
@@ -455,7 +529,7 @@ void TouchscreenInput_TestFps::rebuild() {
 	// render forward button
 	if (isButtonDown(AREA_DPAD_N)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
-	if (isChangingFlightHeight)
+	if (padFlight)
 	{
 		drawRectangleArea(t, aUp, imageU + imageSize * 2, imageV + imageSize, (float)imageSize);
 	}
@@ -465,7 +539,7 @@ void TouchscreenInput_TestFps::rebuild() {
 	}
 	
 	// diagonals: the bottom pair is the top pair mirrored
-	t.colorABGR(isChangingFlightHeight ? cDiscreet : cReleased);
+	t.colorABGR(padFlight ? cDiscreet : cReleased);
 	drawRectangleArea(t, aUpLeft, imageU, imageV + imageSize, (float)imageSize);
 	drawRectangleArea(t, aUpRight, imageU + imageSize, imageV + imageSize, (float)imageSize);
 	{
@@ -481,7 +555,7 @@ void TouchscreenInput_TestFps::rebuild() {
 	// render backwards button
 	if (isButtonDown(AREA_DPAD_S)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
-	if (isChangingFlightHeight)
+	if (padFlight)
 	{
 		drawRectangleArea(t, aDown, imageU + imageSize * 3, imageV + imageSize, (float)imageSize);
 	}
@@ -490,10 +564,17 @@ void TouchscreenInput_TestFps::rebuild() {
 		drawRectangleArea(t, aDown, imageU + imageSize * 2, imageV, (float)imageSize);
 	}
 
-	// render jump / flight button
+	// render jump / flight button(s)
 	if (isButtonDown(AREA_DPAD_C)) t.colorABGR(cPressed);
 	else						   t.colorABGR(cReleased);
-	if (_renderFlightImage)
+	if (_renderFlightImage && sLayout == 1)
+	{
+		t.colorABGR(_flyUpHeld ? cPressed : cReleased);
+		drawRectangleArea(t, aFlyUp, imageU + imageSize * 2, imageV + imageSize, (float)imageSize);
+		t.colorABGR(_flyDownHeld ? cPressed : cReleased);
+		drawRectangleArea(t, aFlyDown, imageU + imageSize * 3, imageV + imageSize, (float)imageSize);
+	}
+	else if (_renderFlightImage)
 	{
 		drawRectangleArea(t, aJump, imageU + imageSize * 4, imageV + imageSize, (float)imageSize);
 	}

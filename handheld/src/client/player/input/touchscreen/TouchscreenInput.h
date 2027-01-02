@@ -51,8 +51,19 @@ public:
 	const RectangleArea& getRectangleArea();
     const RectangleArea& getPauseRectangleArea();
 
+	// Right-side jump / flight buttons (touchLayout == 1 only)
+	bool hitsActionButton(float x, float y) const;
+	void notePointerDown(int pointerId, float x, float y);
+	bool isButtonPointer(int pointerId) const;
+
 private:
 	void clear();
+
+	static const int MaxPointers = 32;
+	bool _buttonPointer[MaxPointers]; // went down on a button: never touches the world
+	bool _flyPointer[MaxPointers];    // went down while flying: may drive flyUp/flyDown
+	bool _flyUpHeld;
+	bool _flyDownHeld;
 
 	RectangleArea _boundingRectangle;
 

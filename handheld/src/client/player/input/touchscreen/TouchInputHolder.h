@@ -74,7 +74,8 @@ public:
 		_buildMovement(0),
 		_sentFirstRemove(false),
 		_canDestroy(false),
-		_forceCanUse(false)
+		_forceCanUse(false),
+		buttons(0)
 	{
 		_area.deleteMe = false;
 		setSensitivity(sensitivity);
@@ -172,6 +173,9 @@ public:
 			int p = pointerIds[i];
 			int x = Multitouch::getX(p);
 			int y = Multitouch::getY(p);
+			// A finger on jump/fly must not turn the camera or start destroying
+			if (isButtonTouch(p, (float)x, (float)y)) continue;
+
 			int areaId = _model.getPointerId(x, y, p);
 
 			if (areaId == AREA_TURN) {
@@ -334,6 +338,14 @@ public:
 			MouseAction& m = Multitouch::getEvent();
 			if (m.action == MouseAction::ACTION_MOVE) continue;
 
+			// Jump/fly buttons swallow the whole touch: press, and any release over them
+			if (buttons) {
+				if (m.data == MouseAction::DATA_DOWN)
+					buttons->notePointerDown(m.pointerId, (float)m.x, (float)m.y);
+				if (buttons->isButtonPointer(m.pointerId) || buttons->hitsActionButton((float)m.x, (float)m.y))
+					continue;
+			}
+
 			int areaId = _model.getPointerId(m.x, m.y, m.pointerId);
 			if (areaId != AREA_TURN) continue;
 
@@ -359,6 +371,15 @@ public:
 		}
 		return handled;
 	}
+
+	bool isButtonTouch(int p, float x, float y) {
+		if (!buttons) return false;
+		if (Multitouch::isPressed(p))
+			buttons->notePointerDown(p, x, y);
+		return buttons->isButtonPointer(p);
+	}
+
+	TouchscreenInput_TestFps* buttons; // owns the jump / fly buttons
 
 	bool allowPicking;
 	float alpha;
@@ -425,6 +446,7 @@ public:
 		_move(mc, options),
 		_turnBuild(UnifiedTurnBuild::MODE_DELTA, mc->width, mc->height, (float)MovementLimit, 1, this, mc)
 	{
+		_turnBuild.buttons = &_move;
 		onConfigChanged(createConfig(mc));
 	}
 	~TouchInputHolder() {
@@ -449,7 +471,7 @@ public:
 			const float x = Multitouch::getX(p);
 			const float y = Multitouch::getY(p);
 
-			if (_turnBuild.isInsideArea(x, y)) {
+			if (!_turnBuild.isButtonTouch(p, x, y) && _turnBuild.isInsideArea(x, y)) {
 				mousex = x;
 				mousey = y;
 				return true;
