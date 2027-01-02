@@ -2,81 +2,42 @@
 #define _FURNACESCREEN_H__
 
 #include "BaseContainerScreen.h"
-
-#include "../components/InventoryPane.h"
 #include "../components/Button.h"
+#include "../components/ContainerWindow.h"
+#include "../../../world/item/ItemInstance.h"
 
-class Font;
-class CItem;
-class Textures;
-class NinePatchLayer;
-class Tesselator;
+class Player;
+class FurnaceTileEntity;
 
-class FurnaceScreen:	public BaseContainerScreen,
-						public Touch::IInventoryPaneCallback
+class FurnaceScreen: public BaseContainerScreen
 {
 	typedef BaseContainerScreen super;
-	typedef std::vector<CItem*> ItemList;
 public:
-    FurnaceScreen(Player* player, FurnaceTileEntity* furnace);
+	FurnaceScreen(Player* player, FurnaceTileEntity* furnace);
 	~FurnaceScreen();
 
-    void init();
+	void init();
 	void setupPositions();
-
-	void tick();
+	void removed();
 	void render(int xm, int ym, float a);
 	bool renderGameBehind();
 	void buttonClicked(Button* button);
+	void mouseClicked(int x, int y, int buttonNum);
+	void mouseReleased(int x, int y, int buttonNum);
 
-	// IInventoryPaneCallback
-	bool addItem(const Touch::InventoryPane* pane, int itemId);
-	bool isAllowed( int slot );
-	std::vector<const ItemInstance*> getItems( const Touch::InventoryPane* forPane );
 private:
-	//void addItem(Recipe* recipe);
-	void recheckRecipes();
+	bool accepts(int slot, const ItemInstance* item);
+	int targetSlot(const ItemInstance* item);
+	void moveToFurnace(int index, float share);
+	void takeAndClearSlot(int slot);
+	void tapFurnaceSlot(int slot);
 
-	void clearItems();
-	void updateResult(const ItemInstance* item);
-	void setupInventoryPane();
-	void updateItems();
-
-	void drawSlotItemAt(Tesselator& t, const ItemInstance* item, int x, int y, bool selected);
-	ItemInstance moveOver(const ItemInstance* item, int maxCount);
-	void takeAndClearSlot( int slot );
-	bool handleAddItem( int slot, const ItemInstance* item );
-	void handleRenderPane(Touch::InventoryPane* pane, Tesselator& t, int xm, int ym, float a);
-	bool canMoveToFurnace(int inventorySlot, const ItemInstance* item);
-	ItemList _items;
-
-	std::string currentItemDesc;
-	ItemInstance burnResult;
-	float descWidth;
-	ImageButton btnClose;
-	BlankButton btnIngredient;
-	BlankButton btnFuel;
-	BlankButton btnResult;
-	Touch::THeader bHeader;
-
-	Touch::InventoryPane* inventoryPane;
-	IntRectangle inventoryPaneRect;
-	
-	ItemList listFuel;
-	ItemList listIngredient;
-	std::vector<int> inventorySlots;
-	std::vector<const ItemInstance*> inventoryItems;
-	bool doRecreatePane;
-
+	Touch::TButton btnClose;
+	ContainerWindow window;
+	SlotGrid grid;
+	int slotX, ingredientY, fuelY, resultX, resultY, slotSize;
 	int selectedSlot;
-	int lastBurnTypeId;
 
-	// GUI elements such as 9-Patches
-	NinePatchLayer* guiBackground;
-	NinePatchLayer* guiSlot;
-	NinePatchLayer* guiSlotMarked;
-	NinePatchLayer* guiSlotMarker;
-	NinePatchLayer* guiPaneFrame;
 	Player* player;
 	FurnaceTileEntity* furnace;
 };
