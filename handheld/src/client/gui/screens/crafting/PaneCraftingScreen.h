@@ -6,6 +6,7 @@
 #include "../../../../world/item/ItemInstance.h"
 
 #include "../../components/ScrollingPane.h"
+#include "../../components/Button.h"
 #include "../../components/ImageButton.h"
 #include "../../components/ItemPane.h"
 
@@ -33,30 +34,28 @@ private:
 	int numItems;
 };
 
-class PaneCraftingScreen:	public Screen,
-							public IItemPaneCallback
+class PaneCraftingScreen:	public Screen
 {
 	typedef Screen super;
 	typedef std::vector<CItem*> ItemList;
 public:
-    PaneCraftingScreen(int craftingSize);
+	PaneCraftingScreen(int craftingSize);
 	~PaneCraftingScreen();
 
-    void init();
+	void init();
 	void setupPositions();
+	void removed();
 
-	void tick();
 	void render(int xm, int ym, float a);
 	bool renderGameBehind();
-    bool closeOnPlayerHurt();
+	bool closeOnPlayerHurt();
+	bool handleBackEvent(bool isDown);
 	void buttonClicked(Button* button);
 	void keyPressed( int eventKey );
-
-	// IItemPaneCallback
-	void onItemSelected(const ItemPane* forPane, int itemIndexInCurrentCategory);
-	const std::vector<CItem*>& getItems(const ItemPane* forPane);
 protected:
 	void setSingleCategoryAndIcon(int categoryBitmask, int categoryIcon);
+	void mouseClicked(int x, int y, int buttonNum);
+	void mouseReleased(int x, int y, int buttonNum);
 private:
 	/// Filter out non craftable recipes.
 	/// The default implementation calls bool filterRecipe(r) for every
@@ -65,42 +64,27 @@ private:
 	virtual void filterRecipes(RecipeList& recipes);
 	virtual bool filterRecipe(const Recipe& recipe) = 0;
 
-	void initCategories();
-
 	void addItem(Recipe* recipe);
 	void recheckRecipes();
-	void onItemSelected(int buttonIndex, CItem* item);
-	void clearCategoryItems();
-
 	void craftSelectedItem();
-	std::vector<ImageButton*> _categoryButtons;
+	int gridSize() const;
+	void drawBox(int x, int y, int w, int h, int color);
+	void drawItem(const ItemInstance& item, int x, int y);
 
-	ItemList _items;
-	std::vector<ItemList> _categories;
-
-	int currentCategory;
+	ItemList _items;  // owns every entry
+	ItemList _list;   // what "Available" shows, craftable first
 	CItem* currentItem;
-	std::string currentItemDesc;
-	std::vector<Button*> currentCategoryButtons;
-	ImageButton btnClose;
-	CraftButton btnCraft;
+
+	Touch::TButton btnInv, btnCraftTab, btnClose, btnCraft;
 
 	int craftingSize;
-
-	ItemPane* pane;
-	IntRectangle paneRect;
-	//int paneX;
-	//int paneW;
-
 	int numCategories;
-	std::vector<int> categoryBitmasks;
-	std::vector<int> categoryIcons;
-	ImageButton* selectedCategoryButton;
+	int categoryMask;
 
-	// GUI elements such as 9-Patches
-	NinePatchLayer* guiBackground;
-	NinePatchLayer* guiSlotCategory;
-	NinePatchLayer* guiSlotCategorySelected;
+	int _listX, _listY, _listW, _rows;
+	int _gridX, _gridY, _cell;
+	int _scroll, _pressScroll, _pressY;
+	bool _pressed, _scrolled;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS_CRAFT_PaneCraftingScreen_H__*/

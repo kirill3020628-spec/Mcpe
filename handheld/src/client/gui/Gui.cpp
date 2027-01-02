@@ -430,24 +430,8 @@ void Gui::onConfigChanged( const Config& c ) {
 	rcFeedbackInner = t.end(true, rcFeedbackInner.vboId);
 
 	if (c.minecraft->useTouchscreen()) {
-		// I'll bump this up to 6.
-		int num = 6; // without "..." dots
-		if (!c.minecraft->options.isJoyTouchArea && c.width > 480) {
-			while (num < Inventory::MAX_SELECTION_SIZE - 1) {
-				int x0, x1, y;
-				getSlotPos(0, x0, y);
-				getSlotPos(num, x1, y);
-				int width = x1 - x0;
-				float leftoverPixels = c.width - c.guiScale*width;
-				if (c.pixelCalc.pixelsToMillimeters(leftoverPixels) < 80)
-					break;
-				num++;
-			}
-		}
-		_numSlots = num;
-#if defined(__APPLE__)
-		_numSlots = Mth::Min(7, _numSlots);
-#endif
+		// 7 items plus the "..." button, whatever the control layout or width
+		_numSlots = 8;
 	} else {
 		_numSlots = Inventory::MAX_SELECTION_SIZE; // Xperia Play
 	}

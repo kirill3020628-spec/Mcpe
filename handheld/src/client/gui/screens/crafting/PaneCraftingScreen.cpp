@@ -1,7 +1,7 @@
 #include "PaneCraftingScreen.h"
-#include "../touch/TouchStartMenuScreen.h"
-#include "../../Screen.h"
+#include "../../Font.h"
 #include "../../components/NinePatch.h"
+#include "../../components/HotbarView.h"
 #include "../../../Minecraft.h"
 #include "../../../player/LocalPlayer.h"
 #include "../../../renderer/Tesselator.h"
@@ -10,321 +10,233 @@
 #include "../../../../world/item/crafting/Recipes.h"
 #include "../../../../world/item/ItemCategory.h"
 #include "../../../../world/entity/player/Inventory.h"
-#include "../../../../util/StringUtils.h"
-#include "../../../../locale/I18n.h"
 #include "../../../../world/entity/item/ItemEntity.h"
 #include "../../../../world/level/Level.h"
 #include "../../../../world/item/DyePowderItem.h"
 #include "../../../../world/item/crafting/Recipe.h"
+#include "../../../../platform/input/Mouse.h"
+#include "../../../../util/Mth.h"
 
-static NinePatchLayer* guiPaneFrame = NULL;
+#include <algorithm>
+#include <cstdio>
 
-const float BorderPixels = 6.0f;
-const int   descFrameWidth = 100;
+namespace {
+const int ROW_H = 18;
+const int LIST_HEADER = 14;
 
-const int rgbActive = 0xfff0f0f0;
-const int rgbInactive = 0xc0635558;
-const int rgbInactiveShadow = 0xc0aaaaaa;
-
-class CategoryButton: public ImageButton {
-	typedef ImageButton super;
-public:
-	CategoryButton(int id, const ImageButton* const* selectedPtr, NinePatchLayer* stateNormal, NinePatchLayer* statePressed)
-	:	super(id, ""),
-		selectedPtr(selectedPtr),
-		stateNormal(stateNormal),
-		statePressed(statePressed)
-	{}
-
-	void renderBg(Minecraft* minecraft, int xm, int ym) {
-		//fill(x+1, y+1, x+w-1, y+h-1, 0xff999999);
-		
-		bool hovered = active && (minecraft->useTouchscreen()?
-			(_currentlyDown && xm >= x && ym >= y && xm < x + width && ym < y + height) : false);
-
-		if (hovered || *selectedPtr == this)
-			statePressed->draw(Tesselator::instance, (float)x, (float)y);
-		else
-			stateNormal->draw(Tesselator::instance, (float)x, (float)y);
-	}
-	bool isSecondImage(bool hovered) { return false; }
-
-private:
-	const ImageButton* const* selectedPtr;
-	NinePatchLayer* stateNormal;
-	NinePatchLayer* statePressed;
-};
+bool craftableFirst(CItem* a, CItem* b) {
+	if (a->canCraft() != b->canCraft()) return a->canCraft();
+	return a->sortText < b->sortText;
+}
+}
 
 PaneCraftingScreen::PaneCraftingScreen(int craftingSize)
-:	craftingSize(craftingSize),
-	currentCategory(-1),
-	currentItem(NULL),
-	pane(NULL),
-	btnCraft(1),
-	btnClose(2, ""),
-	selectedCategoryButton(NULL),
-	guiBackground(NULL),
-	guiSlotCategory(NULL),
-	guiSlotCategorySelected(NULL),
-	numCategories(4)
+:	currentItem(NULL),
+	btnInv(1, "Inv"),
+	btnCraftTab(2, "Craft"),
+	btnClose(3, "X"),
+	btnCraft(4, "CRAFT"),
+	craftingSize(craftingSize),
+	numCategories(4),
+	categoryMask(15),
+	_listX(0), _listY(0), _listW(0), _rows(1),
+	_gridX(0), _gridY(0), _cell(24),
+	_scroll(0), _pressScroll(0), _pressY(0),
+	_pressed(false), _scrolled(false)
 {
-	for (int i = 0; i < numCategories; ++i) {
-		categoryBitmasks.push_back(1 << i);
-		categoryIcons.push_back(i);
-	}
 }
 
 PaneCraftingScreen::~PaneCraftingScreen() {
 	for (unsigned int i = 0; i < _items.size(); ++i)
 		delete _items[i];
+}
 
-	for (unsigned int i = 0; i < _categoryButtons.size(); ++i)
-		delete _categoryButtons[i];
-
-	clearCategoryItems();
-
-	delete pane;
-	delete guiBackground;
-
-	// statics
-	delete guiSlotCategory;
-	delete guiSlotCategorySelected;
-	delete guiPaneFrame;
+// Only the hand-held 2x2 screen has the Inv / Craft tabs.
+int PaneCraftingScreen::gridSize() const {
+	return craftingSize == Recipe::SIZE_2X2 ? 2 : 3;
 }
 
 void PaneCraftingScreen::init() {
-	ImageDef def;
-	def.name = "gui/spritesheet.png";
-	def.x = 0;
-	def.y = 1;
-	def.width = def.height = 18;
-	def.setSrc(IntRectangle(60, 0, 18, 18));
-	btnClose.setImageDef(def, true);
-	btnClose.scaleWhenPressed = false;
-
-	btnCraft.init(minecraft->textures);
-
-	buttons.push_back(&btnCraft);
-	buttons.push_back(&btnClose);
-
-	// GUI patches
-	NinePatchFactory builder(minecraft->textures, "gui/spritesheet.png");
-
-	guiBackground   = builder.createSymmetrical(IntRectangle(0, 0, 16, 16), 4, 4);
-	guiPaneFrame    = builder.createSymmetrical(IntRectangle(0, 20, 8, 8), 1, 2)->setExcluded(1 << 4);
-	guiSlotCategory = builder.createSymmetrical(IntRectangle(8, 32, 8, 8), 2, 2);
-	guiSlotCategorySelected = builder.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2);
-
-	initCategories();
-}
-
-void PaneCraftingScreen::initCategories() {
-	_categories.resize(numCategories);
-
-	// Category buttons
-	for (int i = 0; i < numCategories; ++i) {
-		ImageButton* button = new CategoryButton(100 + i, &selectedCategoryButton, guiSlotCategory, guiSlotCategorySelected);
-		_categoryButtons.push_back( button );
-		buttons.push_back( button );
+	if (gridSize() == 2) {
+		buttons.push_back(&btnInv);
+		buttons.push_back(&btnCraftTab);
+		btnCraftTab.selected = true;
 	}
+	buttons.push_back(&btnClose);
+	buttons.push_back(&btnCraft);
 
 	const RecipeList& all = Recipes::getInstance()->getRecipes();
 	RecipeList filtered;
 	filtered.reserve(all.size());
-
-	// Apply size filter
-	for (unsigned int i = 0; i < all.size(); ++i) {
+	for (unsigned int i = 0; i < all.size(); ++i)
 		if (craftingSize >= all[i]->getCraftingSize())
 			filtered.push_back(all[i]);
-	}
-	// Filter by subclass impl
 	filterRecipes(filtered);
 
-	// Add items from filtered recipes
 	for (unsigned int i = 0; i < filtered.size(); ++i)
 		addItem(filtered[i]);
 
 	recheckRecipes();
+	currentItem = _list.empty() ? NULL : _list[0];
 }
 
 void PaneCraftingScreen::setupPositions() {
-	// Left  - Categories
-	const int buttonHeight = (height - 16) / (Mth::Max(numCategories, 4));
-	for (unsigned c = 0; c < _categoryButtons.size(); ++c) {
-		ImageButton* button = _categoryButtons[c];
-		button->x = (int)BorderPixels;
-		button->y = (int)BorderPixels + c * (1 + buttonHeight);
-		button->width = (int)buttonHeight;
-		button->height = (int)buttonHeight;
+	btnInv.x = 2;       btnInv.y = 2;      btnInv.width = 48;
+	btnCraftTab.x = 52; btnCraftTab.y = 2; btnCraftTab.width = 52;
+	btnClose.width = 22;
+	btnClose.x = width - btnClose.width - 2; btnClose.y = 2;
+	btnInv.height = btnCraftTab.height = btnClose.height = 20;
 
-		int icon = categoryIcons[c];
-		ImageDef def;
-		def.x = 0;
-		def.width = def.height = (float)buttonHeight;
-		def.name = "gui/spritesheet.png";
-		def.setSrc(IntRectangle(32 * (icon/2), 64 + (icon&1) * 32, 32, 32));
-		button->setImageDef(def, false);
-	}
-	// Right  - Description
-	const int craftW = (int)(100 - 2 * BorderPixels - 0);
-	btnCraft.x = width - descFrameWidth + (descFrameWidth-craftW)/2 - 1;//    width - descFrameWidth + (int)BorderPixels + 4;
-	btnCraft.y = 20;
-	btnCraft.setSize((float)craftW, 62);
+	const int top = 25;
+	const int areaH = height - top - HotbarView::HEIGHT - 2;
+	const int n = gridSize();
 
-	btnClose.width = btnClose.height = 19;
-	btnClose.x = width - btnClose.width;
-	btnClose.y = 0;
+	_listX = 4;
+	_listY = top;
+	_listW = Mth::Min(150, width * 38 / 100);
+	_rows = Mth::Max(1, (areaH - LIST_HEADER) / ROW_H);
 
-	// Middle - Scrolling pane
-	paneRect.x = buttonHeight + 2 * (int)BorderPixels;
-	paneRect.y = (int)BorderPixels + 2;
-	paneRect.w = width - paneRect.x - descFrameWidth;
-	paneRect.h = height - 2 * (int)BorderPixels - 4;
+	_gridX = _listX + _listW + 8;
+	_cell = Mth::Min(28, Mth::Min((width - _gridX - 66) / n, (areaH - 12) / n));
+	_gridY = top + (areaH - 12 - n * _cell) / 2;
 
-	guiPaneFrame->setSize((float)paneRect.w + 2, (float)paneRect.h + 4);
-	guiBackground->setSize((float)width, (float)height);
-	guiSlotCategory->setSize((float)buttonHeight, (float)buttonHeight);
-	guiSlotCategorySelected->setSize((float)buttonHeight, (float)buttonHeight);
-
-	int oldCategory = currentCategory;
-	currentCategory = -1;
-	buttonClicked(_categoryButtons[pane?oldCategory:0]);
+	btnCraft.x = _gridX + n * _cell + 6;
+	btnCraft.width = Mth::Min(90, width - btnCraft.x - 4);
+	btnCraft.height = 30;
+	btnCraft.y = top + areaH / 2;
 }
 
-void PaneCraftingScreen::tick() {
-	if (pane) pane->tick();
+void PaneCraftingScreen::removed() {
+	minecraft->gui.inventoryUpdated();
+}
+
+void PaneCraftingScreen::drawBox(int x, int y, int w, int h, int color) {
+	fill(x, y, x + w, y + h, 0xff373737);
+	fill(x + 1, y + 1, x + w - 1, y + h - 1, color);
+}
+
+void PaneCraftingScreen::drawItem(const ItemInstance& item, int x, int y) {
+	ItemInstance shown = item;
+	if (shown.getAuxValue() == -1) shown.setAuxValue(0);
+	glColor4f2(1, 1, 1, 1);
+	ItemRenderer::renderGuiItem(font, minecraft->textures, &shown, (float)x, (float)y, true);
+	glColor4f2(1, 1, 1, 1);
 }
 
 void PaneCraftingScreen::render(int xm, int ym, float a) {
-	const int N = 5;
-	static StopwatchNLast r(N);
-	//renderBackground();
-	Tesselator& t = Tesselator::instance;
-	guiBackground->draw(t, 0, 0);
-	glEnable2(GL_ALPHA_TEST);
-
-	// Buttons (Left side + crafting)
-	super::render(xm, ym, a);
-
-	// Mid
-	r.start();
-	// Blit frame
-	guiPaneFrame->draw(t, (float)paneRect.x - 1, (float)paneRect.y - 2);
-	if (pane) pane->render(xm, ym, a);
-	r.stop();
-	//r.printEvery(N, "test");
-
-	const float slotWidth = (float)btnCraft.width / 2.0f;
-	const float slotHeight = (float)btnCraft.height / 2.0f;
-	const float slotBx = (float)btnCraft.x + slotWidth/2 - 8;
-	const float slotBy = (float)btnCraft.y + slotHeight/2 - 9;
-
-	ItemInstance reqItem;
-	// Right side
-	if (currentItem) {
-		t.beginOverride();
-		for (unsigned int i = 0; i < currentItem->neededItems.size(); ++i) {
-			const float xx = slotBx + slotWidth  * (float)(i % 2);
-			const float yy = slotBy + slotHeight * (float)(i / 2);
-			CItem::ReqItem& req = currentItem->neededItems[i];
-			reqItem = req.item;
-			if (reqItem.getAuxValue() == -1) reqItem.setAuxValue(0);
-			ItemRenderer::renderGuiItem(NULL, minecraft->textures, &reqItem, xx, yy, 16, 16, true);
-		}
-		t.endOverrideAndDraw();
-
-		char buf[16];
-		const float scale = 2.0f / 3.0f;
-		const float invScale = 1.0f / scale;
-		t.beginOverride();
-		t.scale2d(scale, scale);
-		for (unsigned int i = 0; i < currentItem->neededItems.size(); ++i) {
-			const float xx =  4 + invScale * (slotBx + slotWidth  * (float)(i % 2));
-			const float yy = 23 + invScale * (slotBy + slotHeight * (float)(i / 2));
-			CItem::ReqItem& req = currentItem->neededItems[i];
-
-			int bufIndex = 0;
-			bufIndex += Gui::itemCountItoa(&buf[bufIndex], req.has);
-			strcpy(&buf[bufIndex], "/"); bufIndex += 1;
-			bufIndex += Gui::itemCountItoa(&buf[bufIndex], req.item.count);
-
-			buf[bufIndex] = 0;
-			if (req.enough())
-				minecraft->font->drawShadow(buf, xx, yy, rgbActive);
-			else {
-				minecraft->font->draw(buf, xx+1, yy+1, rgbInactiveShadow);
-				minecraft->font->draw(buf, xx, yy, rgbInactive);
-			}
-		}
-		t.resetScale();
-		t.endOverrideAndDraw();
-
-		//minecraft->font->drawWordWrap(currentItemDesc, rightBx + 2, (float)btnCraft.y + btnCraft.h + 6, descFrameWidth-4, rgbActive);
-		minecraft->font->drawWordWrap(currentItemDesc, (float)btnCraft.x, (float)(btnCraft.y + btnCraft.height + 6), (float)btnCraft.width, rgbActive);
+	if (_pressed && Mouse::isButtonDown(MouseAction::ACTION_LEFT)) {
+		int mx = Mouse::getX(), my = Mouse::getY();
+		toGUICoordinate(mx, my);
+		if (Mth::abs((float)(my - _pressY)) > 6) _scrolled = true;
+		if (_scrolled) _scroll = _pressScroll - (my - _pressY) / ROW_H;
 	}
-	//glDisable2(GL_ALPHA_TEST);
+	_scroll = Mth::Max(0, Mth::Min(_scroll, (int)_list.size() - _rows));
+
+	glDisable2(GL_DEPTH_TEST);
+	fill(0, 0, width, height, 0xff2b2b2b);
+
+	if (gridSize() == 3)
+		drawString(font, numCategories == 1 ? "Stonecutter" : "Crafting Table", 8, 8, 0xffffffff);
+
+	// "Available" list
+	drawBox(_listX, _listY, _listW, LIST_HEADER + _rows * ROW_H + 1, 0xff555555);
+	drawString(font, "Available", _listX + 5, _listY + 3, 0xffffffff);
+	fill(_listX, _listY + LIST_HEADER - 1, _listX + _listW, _listY + LIST_HEADER, 0xff373737);
+	for (int i = 0; i < _rows && _scroll + i < (int)_list.size(); ++i) {
+		CItem* item = _list[_scroll + i];
+		const int y = _listY + LIST_HEADER + i * ROW_H;
+		if (item == currentItem)
+			fill(_listX + 1, y, _listX + _listW - 1, y + ROW_H, 0xff4a7a3a);
+		drawItem(item->item, _listX + 3, y + 1);
+
+		std::string name = item->text;
+		while (name.length() > 1 && font->width(name) > _listW - 24)
+			name.erase(name.length() - 1);
+		drawString(font, name, _listX + 22, y + 5, item->canCraft() ? 0xffffffff : 0xff909090);
+	}
+
+	// Ingredients: one cell per kind, green if there is enough of it
+	const int n = gridSize();
+	for (int i = 0; i < n * n; ++i) {
+		const int x = _gridX + (i % n) * _cell;
+		const int y = _gridY + (i / n) * _cell;
+		if (!currentItem || i >= (int)currentItem->neededItems.size()) {
+			drawBox(x, y, _cell, _cell, 0xff8b8b8b);
+			continue;
+		}
+		CItem::ReqItem& req = currentItem->neededItems[i];
+		drawBox(x, y, _cell, _cell, req.enough() ? 0xff4f8f4f : 0xff9a4545);
+		drawItem(req.item, x + (_cell - 16) / 2, y + (_cell - 16) / 2 - 2);
+
+		char count[24];
+		snprintf(count, sizeof(count), "%d/%d", Mth::Min(99, req.has), (int)req.item.count);
+		drawString(font, count, x + _cell - 1 - font->width(count), y + _cell - 9, 0xffffffff);
+	}
+
+	btnCraft.active = currentItem && currentItem->canCraft();
+	if (currentItem) {
+		// Result above the button, its name under the grid
+		const int rx = btnCraft.x + btnCraft.width / 2 - 13;
+		const int ry = btnCraft.y - 30;
+		drawBox(rx, ry, 26, 26, 0xff8b8b8b);
+		drawItem(currentItem->item, rx + 5, ry + 5);
+		if (currentItem->item.count > 1) {
+			char count[12];
+			snprintf(count, sizeof(count), "%d", (int)currentItem->item.count);
+			drawString(font, count, rx + 25 - font->width(count), ry + 17, 0xffffffff);
+		}
+		drawString(font, currentItem->text, _gridX, _gridY + n * _cell + 3, 0xffffffff);
+	}
+
+	HotbarView().draw(minecraft, width, height);
+	super::render(xm, ym, a);
+	glEnable2(GL_DEPTH_TEST);
+}
+
+void PaneCraftingScreen::mouseClicked(int x, int y, int buttonNum) {
+	if (buttonNum == MouseAction::ACTION_LEFT) {
+		_pressed = true;
+		_scrolled = false;
+		_pressY = y;
+		_pressScroll = _scroll;
+	}
+	super::mouseClicked(x, y, buttonNum);
+}
+
+void PaneCraftingScreen::mouseReleased(int x, int y, int buttonNum) {
+	if (_pressed && buttonNum == MouseAction::ACTION_LEFT) {
+		_pressed = false;
+		if (!_scrolled) {
+			const int top = _listY + LIST_HEADER;
+			if (x >= _listX && x < _listX + _listW && y >= top && y < top + _rows * ROW_H) {
+				const int index = _scroll + (y - top) / ROW_H;
+				if (index < (int)_list.size()) currentItem = _list[index];
+			}
+			const int slot = HotbarView::slotAt(x, y, width, height);
+			if (slot == HotbarView::ITEMS) { minecraft->setScreen(NULL); return; }
+			if (slot >= 0) minecraft->player->inventory->selectSlot(slot);
+		}
+	}
+	super::mouseReleased(x, y, buttonNum);
 }
 
 void PaneCraftingScreen::buttonClicked(Button* button) {
 	if (button == &btnCraft)
 		craftSelectedItem();
-
-	if (button == &btnClose)
+	else if (button == &btnClose)
 		minecraft->setScreen(NULL);
-
-	// Did we click a category?
-	if (button->id >= 100 && button->id < 200) {
-		int categoryId = button->id - 100;
-		ItemList& cat = _categories[categoryId];
-		if (!cat.empty()) {
-			onItemSelected(categoryId, cat[0]);
-			pane->setSelected(0, true);
-		}
-		currentCategory = categoryId;
-		selectedCategoryButton = (CategoryButton*)button;
-	}
-}
-
-static void randomlyFillItemPack(ItemPack* ip, int numItems) {
-	int added = 0;
-	ItemInstance item(0, 1, 0);
-	while (added < numItems) {
-		int t = Mth::random(512);
-		if (!Item::items[t]) continue;
-
-		item.id = t;
-		int id = ItemPack::getIdForItemInstance(&item);
-		int count = Mth::random(10);
-		for (int i = 0; i < count; ++i)
-			ip->add(id);
-		++added;
-	}
-}
-
-static bool sortCanCraftPredicate(const CItem* a, const CItem* b) {
-	//if (a->maxBuildCount == 0 && b->maxBuildCount > 0) return false;
-	//if (b->maxBuildCount == 0 && a->maxBuildCount > 0) return true;
-	return a->sortText < b->sortText;
+	else if (button == &btnInv)
+		minecraft->screenChooser.setScreen(SCREEN_BLOCKSELECTION);
 }
 
 void PaneCraftingScreen::recheckRecipes() {
 	ItemPack ip;
 
-	if (minecraft->player && minecraft->player->inventory) {
-		Inventory* inv = (minecraft->player)->inventory;
-
-		for (int i = Inventory::MAX_SELECTION_SIZE; i < inv->getContainerSize(); ++i) {
-			if (ItemInstance* item = inv->getItem(i))
-				ip.add(ItemPack::getIdForItemInstance(item), item->count);
-		}
-	} else {
-		randomlyFillItemPack(&ip, 50);
+	Inventory* inv = minecraft->player->inventory;
+	for (int i = Inventory::MAX_SELECTION_SIZE; i < inv->getContainerSize(); ++i) {
+		if (ItemInstance* item = inv->getItem(i))
+			ip.add(ItemPack::getIdForItemInstance(item), item->count);
 	}
-
-	ip.print();
-
-	Stopwatch w;
-	w.start();
 
 	for (unsigned int i = 0; i < _items.size(); ++i) {
 		CItem* item = _items[i];
@@ -357,75 +269,36 @@ void PaneCraftingScreen::recheckRecipes() {
 			item->setCanCraft(item->canCraft() && req.enough());
 		}
 	}
-	w.stop();
-	w.printEvery(1, "> craft ");
-
-	for (unsigned int c = 0; c < _categories.size(); ++c)
-		std::stable_sort(_categories[c].begin(), _categories[c].end(), sortCanCraftPredicate);
+	std::stable_sort(_list.begin(), _list.end(), craftableFirst);
 }
 
 void PaneCraftingScreen::addItem( Recipe* recipe )
 {
 	ItemInstance instance = recipe->getResultItem();
 	Item* item = instance.getItem();
-	CItem* ci = new CItem(instance, recipe, instance.getName());//item->getDescriptionId());
+	CItem* ci = new CItem(instance, recipe, instance.getName());
 	if (item->id == Tile::cloth->id)
 		ci->sortText = "Wool " + ci->text;
 	if (item->id == Item::dye_powder->id)
 		ci->sortText = "ZDye " + ci->text;
 	_items.push_back(ci);
 
-	if (item->category < 0)
-		return;
-
-	for (int i = 0; i < (int)categoryBitmasks.size(); ++i) {
-		int bitmask = categoryBitmasks[i];
-		if ((bitmask & item->category) != 0)
-			_categories[i].push_back( ci );
-	}
-}
-
-void PaneCraftingScreen::onItemSelected(const ItemPane* forPane, int itemIndexInCurrentCategory) {
-	if (currentCategory >= (int)_categories.size()) return;
-	if (itemIndexInCurrentCategory >= (int)_categories[currentCategory].size()) return;
-	onItemSelected(currentCategory, _categories[currentCategory][itemIndexInCurrentCategory]);
-}
-
-void PaneCraftingScreen::onItemSelected(int buttonIndex, CItem* item) {
-	currentItem = item;
-	currentItemDesc = I18n::getDescriptionString(currentItem->item);
-
-	if (buttonIndex != currentCategory) {
-		// Clear item buttons for this category
-		clearCategoryItems();
-
-		// Setup new buttons for the items in this category
-		const int NumCategoryItems = _categories[buttonIndex].size();
-
-		if (pane) delete pane;
-		pane = new ItemPane(this, minecraft->textures, paneRect, NumCategoryItems, height, minecraft->height);
-		pane->f = minecraft->font;
-
-		currentCategory = buttonIndex;
-	}
-}
-
-void PaneCraftingScreen::clearCategoryItems()
-{
-	for (unsigned int i = 0; i < currentCategoryButtons.size(); ++i) {
-		delete currentCategoryButtons[i];
-	}
-	currentCategoryButtons.clear();
+	if (item->category >= 0 && (item->category & categoryMask) != 0)
+		_list.push_back(ci);
 }
 
 void PaneCraftingScreen::keyPressed( int eventKey )
 {
-	if (eventKey == Keyboard::KEY_ESCAPE) {
+	if (eventKey == Keyboard::KEY_ESCAPE)
 		minecraft->setScreen(NULL);
-		//minecraft->grabMouse();
-	} else {
+	else
 		super::keyPressed(eventKey);
-	}
+}
+
+bool PaneCraftingScreen::handleBackEvent(bool isDown)
+{
+	if (!isDown) minecraft->setScreen(NULL);
+	return true;
 }
 
 void PaneCraftingScreen::craftSelectedItem()
@@ -474,7 +347,7 @@ bool PaneCraftingScreen::renderGameBehind()
 }
 
 bool PaneCraftingScreen::closeOnPlayerHurt() {
-    return true;
+	return true;
 }
 
 void PaneCraftingScreen::filterRecipes(RecipeList& recipes) {
@@ -484,21 +357,10 @@ void PaneCraftingScreen::filterRecipes(RecipeList& recipes) {
 	}
 }
 
-const std::vector<CItem*>& PaneCraftingScreen::getItems(const ItemPane* forPane)
-{
-	return _categories[currentCategory];
-}
-
 void PaneCraftingScreen::setSingleCategoryAndIcon(int categoryBitmask, int categoryIcon) {
 	assert(!minecraft && "setSingleCategoryAndIcon needs to be called from subclass constructor!\n");
-
 	numCategories = 1;
-
-	categoryIcons.clear();
-	categoryIcons.push_back(categoryIcon);
-
-	categoryBitmasks.clear();
-	categoryBitmasks.push_back(categoryBitmask);
+	categoryMask = categoryBitmask;
 }
 
 //

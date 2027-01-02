@@ -1,14 +1,19 @@
 #include "TouchIngameBlockSelectionScreen.h"
 #include "../crafting/WorkbenchScreen.h"
-#include "../ArmorScreen.h"
+#include "../../components/HotbarView.h"
 #include "../../Font.h"
 #include "../../../player/LocalPlayer.h"
 #include "../../../renderer/gles.h"
 #include "../../../renderer/entity/ItemRenderer.h"
+#include "../../../renderer/entity/EntityRenderDispatcher.h"
+#include "../../../renderer/Tesselator.h"
 #include "../../../Minecraft.h"
 #include "../../../sound/SoundEngine.h"
 #include "../../../../world/entity/player/Inventory.h"
 #include "../../../../world/item/ItemInstance.h"
+#include "../../../../world/item/ArmorItem.h"
+#include "../../../../world/entity/item/ItemEntity.h"
+#include "../../../../world/level/Level.h"
 #include "../../../../world/item/crafting/Recipe.h"
 #include "../../../../platform/input/Mouse.h"
 #include "../../../../util/Mth.h"
@@ -18,20 +23,20 @@
 namespace {
 const int COLS = 7;
 const int ROWS = 3;
-const int HOTBAR = 7;
+const int HOTBAR = HotbarView::ITEMS;
 const int HEADER = 24;
 }
 
 namespace Touch {
 
 IngameBlockSelectionScreen::IngameBlockSelectionScreen()
-:	bBack(1, "Back"),
-	bTabA(2, "Inv"),
+:	bTabA(2, "Inv"),
 	bTabB(3, "Craft"),
 	bClose(4, "X"),
 	_tab(0),
 	_picked(-1),
-	_size(24), _gridX(0), _gridY(0), _hotX(0), _hotY(0),
+	_size(24), _gridX(0), _gridY(0),
+	_armorX(0), _armorY(0), _armorSize(22),
 	_row(0),
 	_pressed(false), _scrolled(false),
 	_pressY(0), _pressRow(0)
@@ -44,7 +49,6 @@ void IngameBlockSelectionScreen::init()
 		bTabA.msg = "Blocks";
 		bTabB.msg = "Items";
 	}
-	buttons.push_back(&bBack);
 	buttons.push_back(&bTabA);
 	buttons.push_back(&bTabB);
 	buttons.push_back(&bClose);
@@ -53,23 +57,26 @@ void IngameBlockSelectionScreen::init()
 
 void IngameBlockSelectionScreen::setupPositions()
 {
-	_size = Mth::Min(26, (height - HEADER - 14) / (ROWS + 1));
-	_size = Mth::Min(_size, (width - 84) / COLS);
+	const bool creative = minecraft->isCreativeMode();
+	const int areaH = height - HEADER - HotbarView::HEIGHT - 2;
 
-	_gridX = 6;
-	_gridY = HEADER + 3;
-	_hotX = (width - (HOTBAR + 1) * _size) / 2;
-	_hotY = height - _size - 3;
+	_armorSize = Mth::Min(24, areaH / 4);
+	_size = Mth::Min(26, areaH / ROWS);
+	_size = Mth::Min(_size, (width - _armorSize - 66) / COLS);
 
-	bBack.x = 2;   bBack.y = 2;  bBack.width = 44;
-	bTabA.x = 50;  bTabA.y = 2;  bTabA.width = 52;
-	bTabB.x = 104; bTabB.y = 2;  bTabB.width = 52;
+	_gridX = creative ? (width - COLS * _size) / 2 : 4;
+	_gridY = HEADER + (areaH - ROWS * _size) / 2;
+	_armorX = _gridX + COLS * _size + 6;
+	_armorY = HEADER + (areaH - 4 * _armorSize) / 2;
+
+	bTabA.x = 2;  bTabA.y = 2; bTabA.width = 52;
+	bTabB.x = 56; bTabB.y = 2; bTabB.width = 52;
 	bClose.width = 22;
 	bClose.x = width - bClose.width - 2; bClose.y = 2;
-	bBack.height = bTabA.height = bTabB.height = bClose.height = 20;
+	bTabA.height = bTabB.height = bClose.height = 20;
 
-	bTabA.selected = !minecraft->isCreativeMode() || _tab == 0;
-	bTabB.selected = minecraft->isCreativeMode() && _tab == 1;
+	bTabA.selected = !creative || _tab == 0;
+	bTabB.selected = creative && _tab == 1;
 }
 
 void IngameBlockSelectionScreen::removed()
@@ -92,9 +99,8 @@ void IngameBlockSelectionScreen::updateSlots()
 	}
 }
 
-void IngameBlockSelectionScreen::drawSlot(int x, int y, const ItemInstance* item, bool active, bool picked)
+void IngameBlockSelectionScreen::drawSlot(int x, int y, int s, const ItemInstance* item, bool active, bool picked)
 {
-	const int s = _size;
 	const int border = picked ? 0xffffff55 : (active ? 0xffffffff : 0xff373737);
 	fill(x, y, x + s, y + s, border);
 	const int b = (picked || active) ? 2 : 1;
@@ -114,24 +120,77 @@ void IngameBlockSelectionScreen::drawSlot(int x, int y, const ItemInstance* item
 	}
 }
 
-// Four armour slots and the player figure; tapping opens the armour screen
+// Worn armour in a column, then the 3D player
 void IngameBlockSelectionScreen::renderArmorPanel()
 {
-	const int x = _gridX + COLS * _size + 6;
-	const int h = ROWS * _size;
-	const int slot = h / 4;
-	fill(x, _gridY, width - 6, _gridY + h, 0xff555555);
+	Player* player = (Player*)minecraft->player;
 	for (int i = 0; i < 4; ++i) {
-		const int y = _gridY + i * slot;
-		fill(x + 2, y + 1, x + 2 + slot - 2, y + slot - 1, 0xff373737);
-		fill(x + 3, y + 2, x + slot - 1, y + slot - 2, 0xff8b8b8b);
+		const int y = _armorY + i * _armorSize;
+		const ItemInstance* item = player->getArmor(i);
+		if (item && !item->isNull()) {
+			drawSlot(_armorX, y, _armorSize, item, false, false);
+		} else {
+			drawSlot(_armorX, y, _armorSize, NULL, false, false);
+			glColor4f2(1, 1, 1, 1);
+			minecraft->textures->loadAndBindTexture("gui/items.png");
+			blit(_armorX + (_armorSize - 16) / 2, y + (_armorSize - 16) / 2,
+				15 * 16, i * 16, 16, 16, 16, 16);
+		}
 	}
-	const int cx = (x + slot + width - 6) / 2;
-	const int u = Mth::Max(1, h / 36);
-	const int top = _gridY + (h - 32 * u) / 2;
-	fill(cx - 4 * u, top,          cx + 4 * u, top + 8 * u,  0xffb08060); // head
-	fill(cx - 8 * u, top + 8 * u,  cx + 8 * u, top + 20 * u, 0xff2a9d9d); // body, arms
-	fill(cx - 4 * u, top + 20 * u, cx + 4 * u, top + 32 * u, 0xff3b3b9d); // legs
+
+	const int x = _armorX + _armorSize + 4;
+	const int w = width - x - 4;
+	const int h = height - HEADER - HotbarView::HEIGHT - 4;
+	fill(x, HEADER + 1, x + w, HEADER + 1 + h, 0xff101010);
+
+	const float scale = Mth::Min((h - 8) / 2.1f, w / 1.3f);
+	glClear(GL_DEPTH_BUFFER_BIT); // the model needs a clean depth buffer
+	glEnable2(GL_DEPTH_TEST);
+	renderPlayer(x + w * 0.5f, HEADER + 1 + (h + 2.0f * scale) * 0.5f, scale);
+	glDisable2(GL_DEPTH_TEST);
+	glEnable2(GL_TEXTURE_2D);
+	glEnable2(GL_BLEND);
+	glColor4f2(1, 1, 1, 1);
+}
+
+// As ArmorScreen::renderPlayer, scaled to the panel
+void IngameBlockSelectionScreen::renderPlayer(float x, float feetY, float scale)
+{
+	glPushMatrix();
+	glTranslatef(x, feetY, -200);
+	glScalef(-scale, scale, scale);
+	glRotatef(180, 0, 0, 1);
+
+	Player* player = (Player*)minecraft->player;
+	const float oybr = player->yBodyRot, oyr = player->yRot, oxr = player->xRot;
+
+	const float t = getTimeS();
+	const float xtan = Mth::atan(10 * Mth::sin(t) / 40.0f) * +20;
+	const float ytan = Mth::atan(10 * Mth::cos(t * 0.05f) / 40.0f) * -20;
+	glRotatef(ytan, 1, 0, 0);
+
+	player->yBodyRot = xtan;
+	player->yRot = xtan + xtan;
+	player->xRot = ytan;
+	glTranslatef(0, player->heightOffset, 0);
+
+	const float oldPos = player->walkAnimPos;
+	const float oldSpeed = player->walkAnimSpeed;
+	const float oldSpeedO = player->walkAnimSpeedO;
+	player->walkAnimSpeedO = player->walkAnimSpeed = 0.25f;
+	player->walkAnimPos = getTimeS() * 0.25f * 20; // 20 ticks per second
+
+	EntityRenderDispatcher* rd = EntityRenderDispatcher::getInstance();
+	rd->playerRotY = 180;
+	rd->render(player, 0, 0, 0, 0, 1);
+
+	player->walkAnimPos = oldPos;
+	player->walkAnimSpeed = oldSpeed;
+	player->walkAnimSpeedO = oldSpeedO;
+	player->yBodyRot = oybr;
+	player->yRot = oyr;
+	player->xRot = oxr;
+	glPopMatrix();
 }
 
 void IngameBlockSelectionScreen::render(int xm, int ym, float a)
@@ -148,15 +207,12 @@ void IngameBlockSelectionScreen::render(int xm, int ym, float a)
 	_row = Mth::Max(0, Mth::Min(_row, rows - ROWS));
 
 	glDisable2(GL_DEPTH_TEST);
-	renderBackground();
-	// Opaque, so the HUD hotbar does not show through
-	fill(0, 0, width, _gridY + ROWS * _size + 3, 0xff2b2b2b);
-	fill(_hotX - 3, _hotY - 3, _hotX + (HOTBAR + 1) * _size + 3, height, 0xff2b2b2b);
+	fill(0, 0, width, height, 0xff2b2b2b);
 
 	for (int i = 0; i < COLS * ROWS; ++i) {
 		const int index = _row * COLS + i;
 		const int slot = index < (int)_slots.size() ? _slots[index] : -1;
-		drawSlot(_gridX + (i % COLS) * _size, _gridY + (i / COLS) * _size,
+		drawSlot(_gridX + (i % COLS) * _size, _gridY + (i / COLS) * _size, _size,
 			slot >= 0 ? inventory->getItem(slot) : NULL, false, slot >= 0 && slot == _picked);
 	}
 	if (rows > ROWS) { // scroll bar
@@ -169,13 +225,7 @@ void IngameBlockSelectionScreen::render(int xm, int ym, float a)
 	if (!minecraft->isCreativeMode())
 		renderArmorPanel();
 
-	for (int i = 0; i < HOTBAR; ++i)
-		drawSlot(_hotX + i * _size, _hotY, inventory->getLinked(i),
-			inventory->selected == i, _picked == i);
-	// "..." closes the inventory, as it opened it
-	const int mx = _hotX + HOTBAR * _size;
-	drawSlot(mx, _hotY, NULL, false, false);
-	drawCenteredString(font, "...", mx + _size / 2, _hotY + _size / 2 - 5, 0xffffffff);
+	HotbarView().draw(minecraft, width, height, _picked < HOTBAR ? _picked : -1);
 
 	Screen::render(xm, ym, a);
 	glEnable2(GL_DEPTH_TEST);
@@ -203,15 +253,14 @@ void IngameBlockSelectionScreen::mouseReleased(int x, int y, int buttonNum)
 				const int index = (_row + (y - _gridY) / _size) * COLS + (x - _gridX) / _size;
 				if (index < (int)_slots.size()) tapGrid(_slots[index]);
 			}
-			else if (y >= _hotY && x >= _hotX && x < _hotX + (HOTBAR + 1) * _size) {
-				const int i = (x - _hotX) / _size;
+			else if (HotbarView::slotAt(x, y, width, height) >= 0) {
+				const int i = HotbarView::slotAt(x, y, width, height);
 				if (i == HOTBAR) { minecraft->setScreen(NULL); return; }
 				tapHotbar(i);
 			}
-			else if (!minecraft->isCreativeMode() && x > _gridX + COLS * _size + 4
-					&& y >= _gridY && y < _gridY + ROWS * _size) {
-				minecraft->setScreen(new ArmorScreen());
-				return;
+			else if (!minecraft->isCreativeMode() && x >= _armorX && x < _armorX + _armorSize
+					&& y >= _armorY && y < _armorY + 4 * _armorSize) {
+				tapArmor((y - _armorY) / _armorSize);
 			}
 		}
 	}
@@ -275,6 +324,64 @@ void IngameBlockSelectionScreen::tapHotbar(int hotbar)
 	playPop();
 }
 
+bool IngameBlockSelectionScreen::equip(int inventorySlot)
+{
+	Player* player = (Player*)minecraft->player;
+	const ItemInstance* item = minecraft->player->inventory->getItem(inventorySlot);
+	if (!item || !ItemInstance::isArmorItem(item)) return false;
+
+	ArmorItem* armor = (ArmorItem*)item->getItem();
+	const int slot = armor->slot;
+	ItemInstance oldArmor;
+	ItemInstance* old = player->getArmor(slot);
+	if (old && ItemInstance::isArmorItem(old)) oldArmor = *old;
+
+	player->setArmor(slot, item);
+	minecraft->player->inventory->removeItem(item);
+
+	if (!oldArmor.isNull() && !minecraft->player->inventory->add(&oldArmor))
+		player->drop(new ItemInstance(oldArmor), false);
+	return true;
+}
+
+void IngameBlockSelectionScreen::tapArmor(int slot)
+{
+	Player* player = (Player*)minecraft->player;
+	Inventory* inventory = minecraft->player->inventory;
+
+	// A picked piece that belongs here is put on (swapping with the worn one)
+	if (_picked >= 0) {
+		const int from = _picked < HOTBAR ? findSlot(inventory->getLinked(_picked)) : _picked;
+		const ItemInstance* item = from >= 0 ? inventory->getItem(from) : NULL;
+		_picked = -1;
+		if (item && ItemInstance::isArmorItem(item)
+				&& ((ArmorItem*)item->getItem())->slot == slot && equip(from))
+			playPop();
+		return;
+	}
+
+	// Tap on worn armour takes it off
+	ItemInstance* worn = player->getArmor(slot);
+	if (worn && !worn->isNull()) {
+		ItemInstance copy = *worn;
+		player->setArmor(slot, NULL);
+		if (!inventory->add(&copy))
+			player->drop(new ItemInstance(copy), false);
+		playPop();
+		return;
+	}
+
+	// Tap on an empty slot puts on the first piece that fits
+	for (int i = Inventory::MAX_SELECTION_SIZE; i < inventory->getContainerSize(); ++i) {
+		const ItemInstance* item = inventory->getItem(i);
+		if (item && ItemInstance::isArmorItem(item)
+				&& ((ArmorItem*)item->getItem())->slot == slot) {
+			if (equip(i)) playPop();
+			return;
+		}
+	}
+}
+
 void IngameBlockSelectionScreen::playPop()
 {
 	minecraft->soundEngine->playUI("random.pop2", 1.0f, 0.3f);
@@ -282,7 +389,7 @@ void IngameBlockSelectionScreen::playPop()
 
 void IngameBlockSelectionScreen::buttonClicked(Button* button)
 {
-	if (button->id == bBack.id || button->id == bClose.id) {
+	if (button->id == bClose.id) {
 		minecraft->setScreen(NULL);
 		return;
 	}
