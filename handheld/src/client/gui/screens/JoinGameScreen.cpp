@@ -205,6 +205,17 @@ void JoinGameScreen::renderList()
 
 void JoinGameScreen::render(int xm, int ym, float a)
 {
+	if (_overlay == MODS) {
+		renderDirtBackground(0);
+		drawCenteredString(font, "No mods installed", width / 2, height / 2 - 22, 0xffffffff);
+		bClose.msg = "OK";
+		bClose.w = 100;
+		bClose.h = 22;
+		bClose.x = (width - bClose.w) / 2;
+		bClose.y = height / 2 - 2;
+		Screen::render(xm, ym, a);
+		return;
+	}
 	updateDrag();
 	renderBackground();
 	renderList();
