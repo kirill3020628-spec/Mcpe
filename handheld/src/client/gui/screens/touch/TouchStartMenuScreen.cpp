@@ -23,6 +23,7 @@
 #include "../SimpleChooseLevelScreen.h"
 #include "../AccountScreen.h"
 #include "../CreateServerScreen.h"
+#include "../SkinScreen.h"
 
 #include <cstdio>
 #include <vector>
@@ -157,7 +158,7 @@ StartMenuScreen::StartMenuScreen()
 	bOptions(   4, "Settings"),
 	bAccount(   6, "@"),
 	bMods(      7, "Mods"),
-	bSkin(      8, "Skin"),
+	bSkin(      8, "Skins"),
 	bExit(     10, "Quit"),
 	bBackground(11, "Background"),
 	bBuy(       5),
@@ -212,8 +213,7 @@ void StartMenuScreen::init()
 			if (!acc.empty()) signedInAs = "Signed in as " + acc;
 		}
 	}
-	// Placeholders: 0.6.1 has no mods or skin selection.
-	bMods.active = bSkin.active = false;
+	bMods.active = false; // 0.6.1 has no mods
 	bAccount.active = minecraft->platform()->hasAccounts();
 	bJoin.active = bHost.active = bOptions.active = false;
 	refreshBackground();
@@ -306,6 +306,10 @@ void StartMenuScreen::buttonClicked(::Button* button) {
 	if (button->id == bAccount.id)
 	{
 		minecraft->setScreen(new AccountScreen(SCREEN_STARTMENU, SCREEN_STARTMENU));
+	}
+	if (button->id == bSkin.id)
+	{
+		minecraft->setScreen(new SkinScreen());
 	}
 	if (button->id == bExit.id)
 	{

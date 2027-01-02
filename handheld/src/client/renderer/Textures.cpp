@@ -6,6 +6,17 @@
 #include "../../platform/time.h"
 #include "../../AppPlatform.h"
 
+#include <cstdio>
+#ifdef __ANDROID__
+#include <SDL.h>
+#include <SDL_system.h>
+#endif
+
+namespace {
+const char* SKIN_RESOURCE = "mob/char.png";
+const int SKIN_BYTES = 64 * 32 * 4;
+}
+
 /*static*/ int  Textures::textureChanges = 0;
 /*static*/ bool Textures::MIPMAP = false;
 // InvalidId is initialised in the class body, but it's also odr-used (passed by
@@ -66,7 +77,10 @@ TextureId Textures::loadTexture( const std::string& resourceName, bool inTexture
 	if (it != idMap.end())
 		return it->second;
 
-	TextureData texdata = platform->loadTexture(resourceName, inTextureFolder);
+	TextureData texdata;
+	// The chosen skin, if any, takes the place of the built-in one
+	if (resourceName != SKIN_RESOURCE || !loadCustomSkin(texdata))
+		texdata = platform->loadTexture(resourceName, inTextureFolder);
 	if (texdata.data)
 		return assignTexture(resourceName, texdata);
     else if (texdata.identifier != InvalidId) {
@@ -215,6 +229,63 @@ void Textures::reloadAll()
 	//        e.printStackTrace();
 	//    }
 	//}
+}
+
+std::string Textures::skinPath( const char* file )
+{
+#ifdef __ANDROID__
+	const char* dir = SDL_AndroidGetExternalStoragePath();
+	if (dir && dir[0]) return std::string(dir) + "/" + file;
+#endif
+	return file;
+}
+
+bool Textures::loadCustomSkin( TextureData& out )
+{
+	FILE* f = fopen(skinPath("skin_active.rgba").c_str(), "rb");
+	if (!f) return false;
+	unsigned char* pixels = new unsigned char[SKIN_BYTES];
+	const bool ok = fread(pixels, 1, SKIN_BYTES, f) == (size_t)SKIN_BYTES;
+	fclose(f);
+	if (!ok) { delete[] pixels; return false; }
+
+	out.w = 64;
+	out.h = 32;
+	out.data = pixels;
+	out.numBytes = SKIN_BYTES;
+	out.transparent = true;
+	out.format = TEXF_UNCOMPRESSED_8888;
+	out.memoryHandledExternally = false;
+	return true;
+}
+
+void Textures::reloadSkin()
+{
+	TextureMap::iterator it = idMap.find(SKIN_RESOURCE);
+	if (it == idMap.end()) return; // not loaded yet: loadTexture will do it
+	const TextureId id = it->second;
+	if (id == Textures::InvalidId) {
+		idMap.erase(it);
+		return;
+	}
+
+	TextureData img;
+	if (!loadCustomSkin(img))
+		img = platform->loadTexture(SKIN_RESOURCE, true);
+	if (!img.data) return;
+
+	glBindTexture2(GL_TEXTURE_2D, id);
+	lastBoundTexture = id;
+	const GLint mode = img.transparent ? GL_RGBA : GL_RGB;
+	glTexImage2D2(GL_TEXTURE_2D, 0, mode, img.w, img.h, 0, mode, GL_UNSIGNED_BYTE, img.data);
+
+	TextureImageMap::iterator old = loadedImages.find(id);
+	if (old != loadedImages.end()) {
+		if (!old->second.memoryHandledExternally)
+			delete[] old->second.data;
+		loadedImages.erase(old);
+	}
+	loadedImages.insert(std::make_pair(id, img));
 }
 
 int Textures::smoothBlend( int c0, int c1 )

@@ -29,6 +29,11 @@ public:
 
 	void addDynamicTexture(DynamicTexture* dynamicTexture);
 
+	/** A file in the game's data folder, where the skin files live. */
+	static std::string skinPath(const char* file);
+	/** Re-reads the player skin into the same GL texture. */
+	void reloadSkin();
+
 	__inline void bind(TextureId id) {
 		if (id != Textures::InvalidId && lastBoundTexture != id) {
 			glBindTexture2(GL_TEXTURE_2D, id);
@@ -52,6 +57,7 @@ public:
 	__inline static bool isTextureIdValid(TextureId t) { return t != Textures::InvalidId; }
 
 private:
+	bool loadCustomSkin(TextureData& out);
 	int smoothBlend(int c0, int c1);
 	int crispBlend(int c0, int c1);
 
