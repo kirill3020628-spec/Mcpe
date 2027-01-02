@@ -209,9 +209,9 @@ void JoinGameScreen::render(int xm, int ym, float a)
 		renderDirtBackground(0);
 		drawCenteredString(font, "No mods installed", width / 2, height / 2 - 22, 0xffffffff);
 		bClose.msg = "OK";
-		bClose.w = 100;
-		bClose.h = 22;
-		bClose.x = (width - bClose.w) / 2;
+		bClose.width = 100;
+		bClose.height = 22;
+		bClose.x = (width - bClose.width) / 2;
 		bClose.y = height / 2 - 2;
 		Screen::render(xm, ym, a);
 		return;
