@@ -28,6 +28,15 @@ protected:
 	virtual void mouseReleased(int x, int y, int buttonNum);
 
 private:
+	// A place in the creative "Inventory" tab
+	enum RefType { REF_NONE, REF_STASH, REF_HOTBAR, REF_ARMOR, REF_TRASH };
+	struct Ref {
+		RefType type;
+		int index;
+		Ref(RefType t = REF_NONE, int i = 0): type(t), index(i) {}
+		bool operator==(const Ref& o) const { return type == o.type && index == o.index; }
+	};
+
 	void updateSlots();
 	void drawSlot(int x, int y, int size, const ItemInstance* item, bool active, bool picked);
 	void renderArmorPanel();
@@ -39,11 +48,19 @@ private:
 	int findSlot(const ItemInstance* item);
 	void playPop();
 
-	TButton bTabA, bTabB, bClose;
+	bool inventoryTab() const;
+	Ref refAt(int x, int y) const;
+	ItemInstance itemAt(const Ref& ref);
+	void moveItem(const Ref& from, const Ref& to);
+	void deleteItem(const Ref& ref);
+	bool setHotbar(int hotbar, ItemInstance item);
+	bool clearHotbar(int hotbar);
+
+	TButton bTabA, bTabB, bTabC, bClose;
 
 	std::vector<int> _slots; // inventory slot shown in each grid cell
-	int _tab;                // creative: 0 blocks, 1 items
-	int _picked;             // -1 none, < 7 hotbar, otherwise inventory slot
+	int _tab;                // creative: 0 blocks, 1 items, 2 inventory
+	int _picked;             // survival: -1 none, < 7 hotbar, otherwise inventory slot
 
 	int _size, _gridX, _gridY;
 	int _armorX, _armorY, _armorSize;
@@ -51,7 +68,10 @@ private:
 	int _playerW;
 	int _row;                // first visible grid row
 	bool _pressed, _scrolled;
-	int _pressY, _pressRow;
+	int _pressX, _pressY, _pressRow;
+
+	Ref _down;               // where the finger went down (creative inventory)
+	Ref _sel;                // selected by a tap (creative inventory)
 };
 
 }
