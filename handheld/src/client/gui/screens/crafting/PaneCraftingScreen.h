@@ -81,6 +81,7 @@ private:
 	int numCategories;
 	int categoryMask;
 
+	int _winX, _winY, _winW, _winH;
 	int _listX, _listY, _listW, _rows;
 	int _gridX, _gridY, _cell;
 	int _scroll, _pressScroll, _pressY;

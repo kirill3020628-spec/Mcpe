@@ -20,6 +20,7 @@ public:
 	virtual void removed();
 	virtual void render(int xm, int ym, float a);
 	virtual bool handleBackEvent(bool isDown);
+	virtual bool renderGameBehind() { return true; }
 
 protected:
 	virtual void buttonClicked(Button* button);
@@ -46,6 +47,8 @@ private:
 
 	int _size, _gridX, _gridY;
 	int _armorX, _armorY, _armorSize;
+	int _winX, _winY, _winW, _winH;
+	int _playerW;
 	int _row;                // first visible grid row
 	bool _pressed, _scrolled;
 	int _pressY, _pressRow;

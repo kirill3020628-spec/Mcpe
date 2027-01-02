@@ -23,6 +23,9 @@
 namespace {
 const int ROW_H = 18;
 const int LIST_HEADER = 14;
+const int HEADER = 24;
+const int PAD = 5;
+const int SIDE_W = 64; // result and CRAFT button
 
 bool craftableFirst(CItem* a, CItem* b) {
 	if (a->canCraft() != b->canCraft()) return a->canCraft();
@@ -39,6 +42,7 @@ PaneCraftingScreen::PaneCraftingScreen(int craftingSize)
 	craftingSize(craftingSize),
 	numCategories(4),
 	categoryMask(15),
+	_winX(0), _winY(0), _winW(0), _winH(0),
 	_listX(0), _listY(0), _listW(0), _rows(1),
 	_gridX(0), _gridY(0), _cell(24),
 	_scroll(0), _pressScroll(0), _pressY(0),
@@ -81,29 +85,38 @@ void PaneCraftingScreen::init() {
 }
 
 void PaneCraftingScreen::setupPositions() {
-	btnInv.x = 2;       btnInv.y = 2;      btnInv.width = 48;
-	btnCraftTab.x = 52; btnCraftTab.y = 2; btnCraftTab.width = 52;
+	const int n = gridSize();
+	const int freeH = height - HotbarView::HEIGHT - 3;
+	const int maxH = freeH - HEADER - PAD;
+
+	_listW = Mth::Min(130, width * 36 / 100);
+	_cell = Mth::Min(26, Mth::Min((maxH - 12) / n,
+		(width - _listW - SIDE_W - 12 - 2 * PAD - 4) / n));
+	// Four list rows if they fit, and never less than the grid needs
+	const int contentH = Mth::Min(maxH, Mth::Max(n * _cell + 12, LIST_HEADER + 4 * ROW_H + 1));
+	_rows = Mth::Max(1, (contentH - LIST_HEADER - 1) / ROW_H);
+
+	_winW = 2 * PAD + _listW + 6 + n * _cell + 6 + SIDE_W;
+	_winH = HEADER + contentH + PAD;
+	_winX = (width - _winW) / 2;
+	_winY = Mth::Max(0, (freeH - _winH) / 2);
+
+	_listX = _winX + PAD;
+	_listY = _winY + HEADER;
+	_gridX = _listX + _listW + 6;
+	_gridY = _listY + (contentH - 12 - n * _cell) / 2;
+
+	btnInv.x = _winX + PAD;           btnInv.width = 48;
+	btnCraftTab.x = _winX + PAD + 50; btnCraftTab.width = 52;
 	btnClose.width = 22;
-	btnClose.x = width - btnClose.width - 2; btnClose.y = 2;
+	btnClose.x = _winX + _winW - btnClose.width - PAD;
+	btnInv.y = btnCraftTab.y = btnClose.y = _winY + 2;
 	btnInv.height = btnCraftTab.height = btnClose.height = 20;
 
-	const int top = 25;
-	const int areaH = height - top - HotbarView::HEIGHT - 2;
-	const int n = gridSize();
-
-	_listX = 4;
-	_listY = top;
-	_listW = Mth::Min(150, width * 38 / 100);
-	_rows = Mth::Max(1, (areaH - LIST_HEADER) / ROW_H);
-
-	_gridX = _listX + _listW + 8;
-	_cell = Mth::Min(28, Mth::Min((width - _gridX - 66) / n, (areaH - 12) / n));
-	_gridY = top + (areaH - 12 - n * _cell) / 2;
-
 	btnCraft.x = _gridX + n * _cell + 6;
-	btnCraft.width = Mth::Min(90, width - btnCraft.x - 4);
-	btnCraft.height = 30;
-	btnCraft.y = top + areaH / 2;
+	btnCraft.width = SIDE_W;
+	btnCraft.height = 28;
+	btnCraft.y = _listY + 34;
 }
 
 void PaneCraftingScreen::removed() {
@@ -133,10 +146,13 @@ void PaneCraftingScreen::render(int xm, int ym, float a) {
 	_scroll = Mth::Max(0, Mth::Min(_scroll, (int)_list.size() - _rows));
 
 	glDisable2(GL_DEPTH_TEST);
-	fill(0, 0, width, height, 0xff2b2b2b);
+	fill(0, 0, width, height, 0x65000000); // the world stays visible
+	fill(_winX, _winY, _winX + _winW, _winY + _winH, 0xffc6c6c6);
+	fill(_winX + 2, _winY + 2, _winX + _winW - 2, _winY + _winH - 2, 0xff4a4a4a);
 
 	if (gridSize() == 3)
-		drawString(font, numCategories == 1 ? "Stonecutter" : "Crafting Table", 8, 8, 0xffffffff);
+		drawString(font, numCategories == 1 ? "Stonecutter" : "Crafting Table",
+			_winX + PAD + 2, _winY + 8, 0xffffffff);
 
 	// "Available" list
 	drawBox(_listX, _listY, _listW, LIST_HEADER + _rows * ROW_H + 1, 0xff555555);
@@ -185,7 +201,13 @@ void PaneCraftingScreen::render(int xm, int ym, float a) {
 			snprintf(count, sizeof(count), "%d", (int)currentItem->item.count);
 			drawString(font, count, rx + 25 - font->width(count), ry + 17, 0xffffffff);
 		}
-		drawString(font, currentItem->text, _gridX, _gridY + n * _cell + 3, 0xffffffff);
+		// Full name, centred under the grid and button, kept inside the window
+		const int nameW = font->width(currentItem->text);
+		const int right = _winX + _winW - PAD;
+		int nameX = (_gridX + right - nameW) / 2;
+		nameX = Mth::Max(_winX + PAD, Mth::Min(nameX, right - nameW));
+		const int nameY = Mth::Max(_gridY + n * _cell, btnCraft.y + btnCraft.height) + 2;
+		drawString(font, currentItem->text, nameX, nameY, 0xffffffff);
 	}
 
 	HotbarView().draw(minecraft, width, height);
@@ -343,7 +365,7 @@ void PaneCraftingScreen::craftSelectedItem()
 
 bool PaneCraftingScreen::renderGameBehind()
 {
-	return false;
+	return true;
 }
 
 bool PaneCraftingScreen::closeOnPlayerHurt() {

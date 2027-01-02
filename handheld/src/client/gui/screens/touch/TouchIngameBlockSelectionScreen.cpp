@@ -25,6 +25,7 @@ const int COLS = 7;
 const int ROWS = 3;
 const int HOTBAR = HotbarView::ITEMS;
 const int HEADER = 24;
+const int PAD = 5;
 }
 
 namespace Touch {
@@ -37,6 +38,8 @@ IngameBlockSelectionScreen::IngameBlockSelectionScreen()
 	_picked(-1),
 	_size(24), _gridX(0), _gridY(0),
 	_armorX(0), _armorY(0), _armorSize(22),
+	_winX(0), _winY(0), _winW(0), _winH(0),
+	_playerW(0),
 	_row(0),
 	_pressed(false), _scrolled(false),
 	_pressY(0), _pressRow(0)
@@ -58,21 +61,36 @@ void IngameBlockSelectionScreen::init()
 void IngameBlockSelectionScreen::setupPositions()
 {
 	const bool creative = minecraft->isCreativeMode();
-	const int areaH = height - HEADER - HotbarView::HEIGHT - 2;
+	// Room for the window's content: above the hotbar, under the tab row
+	const int freeH = height - HotbarView::HEIGHT - 3;
+	const int maxH = freeH - HEADER - PAD;
 
-	_armorSize = Mth::Min(24, areaH / 4);
-	_size = Mth::Min(26, areaH / ROWS);
-	_size = Mth::Min(_size, (width - _armorSize - 66) / COLS);
+	_armorSize = Mth::Min(22, maxH / 4);
+	_size = Mth::Min(24, maxH / ROWS);
+	_size = Mth::Min(_size, (width - (creative ? 0 : _armorSize + 60) - 2 * PAD - 8) / COLS);
 
-	_gridX = creative ? (width - COLS * _size) / 2 : 4;
-	_gridY = HEADER + (areaH - ROWS * _size) / 2;
-	_armorX = _gridX + COLS * _size + 6;
-	_armorY = HEADER + (areaH - 4 * _armorSize) / 2;
+	const int gridW = COLS * _size;
+	const int gridH = ROWS * _size;
+	const int contentH = creative ? gridH : Mth::Max(gridH, 4 * _armorSize);
+	_playerW = creative ? 0 : Mth::Min(64, width - 2 * PAD - gridW - _armorSize - 14);
 
-	bTabA.x = 2;  bTabA.y = 2; bTabA.width = 52;
-	bTabB.x = 56; bTabB.y = 2; bTabB.width = 52;
+	// 5 px right of the grid hold the scroll bar
+	_winW = 2 * PAD + gridW + 5 + (creative ? 0 : 1 + _armorSize + 4 + _playerW);
+	_winH = HEADER + contentH + PAD;
+	_winX = (width - _winW) / 2;
+	_winY = Mth::Max(0, (freeH - _winH) / 2);
+
+	_gridX = _winX + PAD;
+	_gridY = _winY + HEADER + (contentH - gridH) / 2;
+	_armorX = _gridX + gridW + 6;
+	_armorY = _winY + HEADER + (contentH - 4 * _armorSize) / 2;
+
+	// Tabs and X sit on the window's top edge
+	bTabA.x = _winX + PAD;      bTabA.width = 52;
+	bTabB.x = _winX + PAD + 54; bTabB.width = 52;
 	bClose.width = 22;
-	bClose.x = width - bClose.width - 2; bClose.y = 2;
+	bClose.x = _winX + _winW - bClose.width - PAD;
+	bTabA.y = bTabB.y = bClose.y = _winY + 2;
 	bTabA.height = bTabB.height = bClose.height = 20;
 
 	bTabA.selected = !creative || _tab == 0;
@@ -139,14 +157,15 @@ void IngameBlockSelectionScreen::renderArmorPanel()
 	}
 
 	const int x = _armorX + _armorSize + 4;
-	const int w = width - x - 4;
-	const int h = height - HEADER - HotbarView::HEIGHT - 4;
-	fill(x, HEADER + 1, x + w, HEADER + 1 + h, 0xff101010);
+	const int w = _playerW;
+	const int y = _winY + HEADER;
+	const int h = _winH - HEADER - PAD;
+	fill(x, y, x + w, y + h, 0xff101010);
 
 	const float scale = Mth::Min((h - 8) / 2.1f, w / 1.3f);
 	glClear(GL_DEPTH_BUFFER_BIT); // the model needs a clean depth buffer
 	glEnable2(GL_DEPTH_TEST);
-	renderPlayer(x + w * 0.5f, HEADER + 1 + (h + 2.0f * scale) * 0.5f, scale);
+	renderPlayer(x + w * 0.5f, y + (h + 2.0f * scale) * 0.5f, scale);
 	glDisable2(GL_DEPTH_TEST);
 	glEnable2(GL_TEXTURE_2D);
 	glEnable2(GL_BLEND);
@@ -207,7 +226,9 @@ void IngameBlockSelectionScreen::render(int xm, int ym, float a)
 	_row = Mth::Max(0, Mth::Min(_row, rows - ROWS));
 
 	glDisable2(GL_DEPTH_TEST);
-	fill(0, 0, width, height, 0xff2b2b2b);
+	fill(0, 0, width, height, 0x65000000); // the world stays visible
+	fill(_winX, _winY, _winX + _winW, _winY + _winH, 0xffc6c6c6);
+	fill(_winX + 2, _winY + 2, _winX + _winW - 2, _winY + _winH - 2, 0xff4a4a4a);
 
 	for (int i = 0; i < COLS * ROWS; ++i) {
 		const int index = _row * COLS + i;
