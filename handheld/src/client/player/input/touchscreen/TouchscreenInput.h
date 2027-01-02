@@ -73,6 +73,8 @@ private:
 	RectangleArea* aPause;
 	//RectangleArea* aUpJump;
 	RectangleArea* aJump;
+	RectangleArea* aFlyUp;
+	RectangleArea* aFlyDown;
 	RectangleArea* aUpLeft;
 	RectangleArea* aUpRight;
 	bool _pauseIsDown;
