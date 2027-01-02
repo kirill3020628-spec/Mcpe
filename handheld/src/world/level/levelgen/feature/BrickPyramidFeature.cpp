@@ -335,9 +335,14 @@ bool BrickPyramidFeature::place(Level* level, Random* random, int cx, int, int c
 		decorate(level, random, x, y, z, halfOf(type) - 1, hasShaft);
 
 		if (type == MAIN) {
-			set(level, x, y,     z, Tile::lightGem->id);
-			set(level, x, y + 1, z, Tile::glass->id);
-			set(level, x, y + 2, z, Tile::netherReactor->id);
+			if (i >= CELL_COUNT - 5) {
+				set(level, x, y,     z, Tile::lightGem->id);
+				set(level, x, y + 1, z, Tile::glass->id);
+				set(level, x, y + 2, z, Tile::netherReactor->id);
+			} else {
+				set(level, x, y,     z, Tile::mossStone->id);
+				set(level, x, y + 1, z, Tile::torch->id);
+			}
 		}
 	}
 

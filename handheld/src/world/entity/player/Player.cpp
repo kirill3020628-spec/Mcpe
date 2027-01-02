@@ -1,3 +1,5 @@
+#include "../monster/Zombie.h"
+#include "../monster/Skeleton.h"
 #include "Player.h"
 #include "Inventory.h"
 #include "../item/ItemEntity.h"
@@ -217,6 +219,29 @@ bool Player::checkBed() {
 }
 
 void Player::tick() {
+	if (level && !level->isClientSide && (tickCount % 100 == 0)) {
+		int px = (int)Mth::floor(x);
+		int py = (int)Mth::floor(y);
+		int pz = (int)Mth::floor(z);
+		bool foundAltar = false;
+		for (int dx = -10; dx <= 10 && !foundAltar; ++dx) {
+			for (int dy = -4; dy <= 5 && !foundAltar; ++dy) {
+				for (int dz = -10; dz <= 10 && !foundAltar; ++dz) {
+					int bx = px + dx, by = py + dy, bz = pz + dz;
+					if (level->getTile(bx, by, bz) == 247 &&
+					    level->getTile(bx, by - 1, bz) == 20 &&
+					    level->getTile(bx, by - 2, bz) == 89) {
+						foundAltar = true;
+						int ox = (level->random.nextBoolean() ? 2 : -2);
+						int oz = (level->random.nextBoolean() ? 2 : -2);
+						Mob* mob = level->random.nextBoolean() ? (Mob*)new Zombie(level) : (Mob*)new Skeleton(level);
+						mob->moveTo(bx + ox + 0.5f, (float)(by - 2), bz + oz + 0.5f, level->random.nextFloat() * 360.0f, 0.0f);
+						level->addEntity(mob);
+					}
+				}
+			}
+		}
+	}
 	bool shouldSleep = entityData.getFlag<SharedFlagsInformation::SharedFlagsInformationType>(DATA_PLAYER_FLAGS_ID, PLAYER_SLEEP_FLAG);
 	if(shouldSleep != isSleeping()) {
 		if(isSleeping()) {
