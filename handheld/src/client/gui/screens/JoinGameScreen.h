@@ -3,77 +3,54 @@
 
 #include "../Screen.h"
 #include "../components/Button.h"
-#include "../components/SmallButton.h"
-#include "../components/ScrolledSelectionList.h"
+#include "../components/TextBox.h"
 #include "../../Minecraft.h"
 #include "../../../network/RakNetInstance.h"
 
-
-class JoinGameScreen;
-
-class AvailableGamesList : public ScrolledSelectionList
-{
-	int selectedItem;
-	ServerList copiedServerList;
-
-	friend class JoinGameScreen;
-
-public:
-
-	AvailableGamesList(Minecraft* _minecraft, int _width, int _height)
-	:	ScrolledSelectionList(_minecraft, _width, _height, 24, _height - 30, 28)
-	{
-	}
-
-protected:
-
-	virtual int getNumberOfItems() { return (int)copiedServerList.size(); }
-
-	virtual void selectItem(int item, bool doubleClick) { selectedItem = item; }
-	virtual bool isSelectedItem(int item) { return item == selectedItem; }
-
-	virtual void renderBackground() {}
-	virtual void renderItem(int i, int x, int y, int h, Tesselator& t)
-	{
-		const PingedCompatibleServer& s = copiedServerList[i];
-		unsigned int color = s.isSpecial? 0xff00b0 : 0xffffa0;
-		drawString(minecraft->font, s.name.C_String(), x, y + 2, color);
-		drawString(minecraft->font, s.address.ToString(false), x, y + 16, 0xffffa0);
-	}
-};
+#include <string>
 
 class JoinGameScreen: public Screen
 {
 public:
 	JoinGameScreen();
-	virtual ~JoinGameScreen();
 
-	void init();
-	void setupPositions();
-
-	virtual bool handleBackEvent(bool isDown);
-
-	virtual bool isIndexValid(int index);
-
+	virtual void init();
+	virtual void setupPositions();
 	virtual void tick();
+	virtual void render(int xm, int ym, float a);
+	virtual void removed();
+	virtual bool handleBackEvent(bool isDown);
+	virtual bool isInGameScreen();
 
-	void render(int xm, int ym, float a);
+protected:
+	virtual void buttonClicked(Button* button);
+	virtual void mouseClicked(int x, int y, int buttonNum);
+	virtual void mouseReleased(int x, int y, int buttonNum);
 
-	void buttonClicked(Button* button);
-
-	bool isInGameScreen();
 private:
-	/// What the New Server button is waiting for, if anything.
+	enum Overlay { NONE, DIRECT, MODS };
 
-	Button bJoin;
-	Button bBack;
-	Button bCreate;
-	AvailableGamesList* gamesList;
+	void updateServers();
+	void updateDrag();
+	void renderList();
+	void openOverlay(Overlay overlay);
+	void connectDirect();
+	void leave();
+	int overlayTop() const;
 
-	/* Only on a deployment that has somewhere to make one. Latched in init()
-	 * rather than asked every frame, so the button cannot appear and vanish
-	 * under a thumb if the page is still working out what it can do. */
+	Touch::TButton bBack, bDirect, bRefresh, bMods, bConnect, bCancel, bClose, bCreate;
+	TextBox tAddress, tPort;
+
+	ServerList _servers;
+	Overlay _overlay;
+	std::string _error;
 	bool _canCreate;
+	bool _connecting;
+
+	int _listTop, _listBottom;
+	float _scroll, _dragScroll;
+	bool _pressed, _moved;
+	int _pressY;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__JoinGameScreen_H__*/
