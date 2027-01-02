@@ -31,14 +31,13 @@ public class SkinPicker extends Fragment {
     private static final int REQUEST = 4202;
 
     public static void pick(Activity activity, int slot) {
-        activity.runOnUiThread(() -> {
-            SkinPicker picker = new SkinPicker();
-            Bundle args = new Bundle();
-            args.putInt("slot", slot);
-            picker.setArguments(args);
-            activity.getFragmentManager().beginTransaction().add(picker, "skin_picker")
-                    .commitAllowingStateLoss();
-        });
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).pickSkinSlot(slot);
+        }
+    }
+
+    public static void importUri(Context context, Uri uri, int slot) {
+        new Thread(() -> save(context.getApplicationContext(), uri, slot)).start();
     }
 
     public static void importFile(Activity activity, String path, int slot) {

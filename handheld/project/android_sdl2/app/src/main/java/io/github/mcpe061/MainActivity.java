@@ -122,6 +122,21 @@ public class MainActivity extends SDLActivity {
 
     // ---- Custom menu background ----
     private static final int PICK_BACKGROUND = 4201;
+    private static final int PICK_SKIN_BASE  = 4210;
+
+    public void pickSkinSlot(int slot) {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try {
+                startActivityForResult(intent, PICK_SKIN_BASE + slot);
+            } catch (Exception e) {
+                Log.e("MCPE", "No skin picker", e);
+            }
+        });
+    }
     private static final int BG_W = 1024, BG_H = 512; // must match native code
 
     private File backgroundFile() {
@@ -139,7 +154,8 @@ public class MainActivity extends SDLActivity {
                         backgroundFile().delete();
                         return;
                     }
-                    Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     intent.setType("image/*");
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     try {
@@ -154,10 +170,16 @@ public class MainActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_BACKGROUND || result != RESULT_OK
-                || data == null || data.getData() == null) return;
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        new Thread(() -> saveBackground(uri)).start();
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {}
+        if (request == PICK_BACKGROUND) {
+            new Thread(() -> saveBackground(uri)).start();
+        } else if (request >= PICK_SKIN_BASE && request < PICK_SKIN_BASE + 10) {
+            SkinPicker.importUri(this, uri, request - PICK_SKIN_BASE);
+        }
     }
 
     private Bitmap decode(Uri uri) throws IOException {
