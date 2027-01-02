@@ -5,6 +5,8 @@
 
 #include <string>
 #include <map>
+#include <set>
+#include <vector>
 #include <utility>
 #include "gles.h"
 #include "TextureData.h"
@@ -34,6 +36,13 @@ public:
 	/** Re-reads the player skin into the same GL texture. */
 	void reloadSkin();
 
+	/** <external storage>/resource_packs/ */
+	static std::string packsDir();
+	/** Folder name of the chosen resource pack, "" for the built-in textures. */
+	static std::string activePack();
+	/** Reads every cached texture again, keeping the GL ids that are in use. */
+	void reloadAllTextures();
+
 	__inline void bind(TextureId id) {
 		if (id != Textures::InvalidId && lastBoundTexture != id) {
 			glBindTexture2(GL_TEXTURE_2D, id);
@@ -58,6 +67,10 @@ public:
 
 private:
 	bool loadCustomSkin(TextureData& out);
+	bool loadPackTexture(const std::string& resourceName, TextureData& out);
+	/** Skin, then resource pack, then the built-in file. */
+	TextureData readImage(const std::string& resourceName, bool inTextureFolder);
+	void reloadInPlace(const std::string& resourceName, TextureId id);
 	int smoothBlend(int c0, int c1);
 	int crispBlend(int c0, int c1);
 
@@ -69,6 +82,7 @@ public:
 private:
 	TextureMap idMap;
 	TextureImageMap loadedImages;
+	std::set<std::string> rawNames; // loaded from outside the texture folder
 
 	Options* options;
 	AppPlatform* platform;

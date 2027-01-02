@@ -46,7 +46,7 @@ private:
 	void addFriend();
 	void close();
 
-	Touch::TButton bBack, bRender, bMultiplayer, bTouch;
+	Touch::TButton bBack, bRender, bMultiplayer, bTouch, bPacks;
 	TextBox tName, tSearch;
 	ScreenId returnTo;
 

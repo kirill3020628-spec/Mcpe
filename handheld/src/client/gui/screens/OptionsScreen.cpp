@@ -1,4 +1,5 @@
 #include "OptionsScreen.h"
+#include "ResourcePacksScreen.h"
 #include "../Font.h"
 #include "../../Minecraft.h"
 #include "../../User.h"
@@ -39,6 +40,7 @@ OptionsScreen::OptionsScreen(ScreenId returnTo)
 	bRender(2, "Render"),
 	bMultiplayer(3, "Multiplayer"),
 	bTouch(4, "Touch"),
+	bPacks(7, "Resource Packs"),
 	tName(5, ""),
 	tSearch(6, ""),
 	returnTo(returnTo),
@@ -59,6 +61,7 @@ void OptionsScreen::init()
 {
 	Button* all[] = { &bBack, &bRender, &bMultiplayer, &bTouch };
 	for (int i = 0; i < 4; ++i) buttons.push_back(all[i]);
+	buttons.push_back(&bPacks);
 	textBoxes.push_back(&tName);
 	textBoxes.push_back(&tSearch);
 	tName.text = minecraft->options.username;
@@ -71,6 +74,10 @@ void OptionsScreen::init()
 void OptionsScreen::setupPositions()
 {
 	bBack.x = 2; bBack.y = 1; bBack.width = 54; bBack.height = 20;
+
+	// Render tab only; moved away (and so untappable) on the others
+	bPacks.width = 90; bPacks.height = 20; bPacks.y = 1;
+	bPacks.x = _tab == 0 ? width - bPacks.width - 2 : OFFSCREEN;
 
 	Button* tabs[] = { &bRender, &bMultiplayer, &bTouch };
 	const int w = (width - 16) / 3;
@@ -426,6 +433,12 @@ void OptionsScreen::buttonClicked(Button* button)
 {
 	if (button->id == bBack.id) {
 		close();
+		return;
+	}
+	if (button->id == bPacks.id) {
+		applyName();
+		minecraft->options.save();
+		minecraft->setScreen(new ResourcePacksScreen(returnTo));
 		return;
 	}
 	_tab = button->id - bRender.id;

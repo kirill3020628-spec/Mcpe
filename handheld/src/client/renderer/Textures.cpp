@@ -7,9 +7,11 @@
 #include "../../AppPlatform.h"
 
 #include <cstdio>
+#include <cstring>
 #ifdef __ANDROID__
 #include <SDL.h>
 #include <SDL_system.h>
+#include <jni.h>
 #endif
 
 namespace {
@@ -52,6 +54,7 @@ void Textures::clear()
 	}
 	idMap.clear();
 	loadedImages.clear();
+	rawNames.clear();
 
 	lastBoundTexture = Textures::InvalidId;
 }
@@ -77,10 +80,8 @@ TextureId Textures::loadTexture( const std::string& resourceName, bool inTexture
 	if (it != idMap.end())
 		return it->second;
 
-	TextureData texdata;
-	// The chosen skin, if any, takes the place of the built-in one
-	if (resourceName != SKIN_RESOURCE || !loadCustomSkin(texdata))
-		texdata = platform->loadTexture(resourceName, inTextureFolder);
+	if (!inTextureFolder) rawNames.insert(resourceName);
+	TextureData texdata = readImage(resourceName, inTextureFolder);
 	if (texdata.data)
 		return assignTexture(resourceName, texdata);
     else if (texdata.identifier != InvalidId) {
@@ -259,25 +260,105 @@ bool Textures::loadCustomSkin( TextureData& out )
 	return true;
 }
 
-void Textures::reloadSkin()
+std::string Textures::packsDir()
 {
-	TextureMap::iterator it = idMap.find(SKIN_RESOURCE);
-	if (it == idMap.end()) return; // not loaded yet: loadTexture will do it
-	const TextureId id = it->second;
-	if (id == Textures::InvalidId) {
-		idMap.erase(it);
-		return;
-	}
+	return skinPath("resource_packs/");
+}
 
+std::string Textures::activePack()
+{
+	char line[256] = "";
+	if (FILE* f = fopen((packsDir() + "active_pack.txt").c_str(), "rb")) {
+		if (!fgets(line, sizeof(line), f)) line[0] = 0;
+		fclose(f);
+	}
+	line[strcspn(line, "\r\n")] = 0;
+	return line;
+}
+
+bool Textures::loadPackTexture( const std::string& resourceName, TextureData& out )
+{
+#ifdef __ANDROID__
+	const std::string pack = activePack();
+	if (pack.empty()) return false;
+	const std::string path = packsDir() + pack + "/" + resourceName;
+	if (FILE* f = fopen(path.c_str(), "rb")) fclose(f);
+	else return false;
+
+	// Animated tiles are written into these atlases at 16 px steps
+	const int maxSize = (resourceName == "terrain.png" || resourceName == "gui/items.png")
+		? 256 : 1024;
+
+	// Android decodes the PNG: ResourcePacks.decode(path, maxSize)
+	JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+	jobject activity = (jobject)SDL_AndroidGetActivity();
+	env->PushLocalFrame(16);
+	bool ok = false;
+	jobject loader = env->CallObjectMethod(env->GetObjectClass(activity),
+		env->GetMethodID(env->FindClass("java/lang/Class"), "getClassLoader",
+			"()Ljava/lang/ClassLoader;"));
+	jclass cls = (jclass)env->CallObjectMethod(loader,
+		env->GetMethodID(env->FindClass("java/lang/ClassLoader"), "loadClass",
+			"(Ljava/lang/String;)Ljava/lang/Class;"),
+		env->NewStringUTF("io.github.mcpe061.ResourcePacks"));
+	jmethodID decode = (cls && !env->ExceptionCheck())
+		? env->GetStaticMethodID(cls, "decode", "(Ljava/lang/String;I)[B") : NULL;
+	if (decode) {
+		jbyteArray data = (jbyteArray)env->CallStaticObjectMethod(
+			cls, decode, env->NewStringUTF(path.c_str()), maxSize);
+		if (data && !env->ExceptionCheck() && env->GetArrayLength(data) > 8) {
+			int size[2];
+			env->GetByteArrayRegion(data, 0, 8, (jbyte*)size);
+			const int bytes = size[0] * size[1] * 4;
+			if (bytes > 0 && env->GetArrayLength(data) == bytes + 8) {
+				unsigned char* pixels = new unsigned char[bytes];
+				env->GetByteArrayRegion(data, 8, bytes, (jbyte*)pixels);
+				out.w = size[0];
+				out.h = size[1];
+				out.data = pixels;
+				out.numBytes = bytes;
+				out.transparent = true;
+				out.format = TEXF_UNCOMPRESSED_8888;
+				out.memoryHandledExternally = false;
+				ok = true;
+			}
+		}
+	}
+	if (env->ExceptionCheck()) {
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+	env->PopLocalFrame(NULL);
+	env->DeleteLocalRef(activity);
+	return ok;
+#else
+	return false;
+#endif
+}
+
+TextureData Textures::readImage( const std::string& resourceName, bool inTextureFolder )
+{
 	TextureData img;
-	if (!loadCustomSkin(img))
-		img = platform->loadTexture(SKIN_RESOURCE, true);
+	if (inTextureFolder) {
+		if (resourceName == SKIN_RESOURCE && loadCustomSkin(img)) return img;
+		if (loadPackTexture(resourceName, img)) return img;
+	}
+	return platform->loadTexture(resourceName, inTextureFolder);
+}
+
+void Textures::reloadInPlace( const std::string& resourceName, TextureId id )
+{
+	TextureData img = readImage(resourceName, true);
 	if (!img.data) return;
 
 	glBindTexture2(GL_TEXTURE_2D, id);
 	lastBoundTexture = id;
 	const GLint mode = img.transparent ? GL_RGBA : GL_RGB;
-	glTexImage2D2(GL_TEXTURE_2D, 0, mode, img.w, img.h, 0, mode, GL_UNSIGNED_BYTE, img.data);
+	GLenum type = GL_UNSIGNED_BYTE;
+	if (img.format == TEXF_UNCOMPRESSED_565)  type = GL_UNSIGNED_SHORT_5_6_5;
+	if (img.format == TEXF_UNCOMPRESSED_4444) type = GL_UNSIGNED_SHORT_4_4_4_4;
+	if (img.format == TEXF_UNCOMPRESSED_5551) type = GL_UNSIGNED_SHORT_5_5_5_1;
+	glTexImage2D2(GL_TEXTURE_2D, 0, mode, img.w, img.h, 0, mode, type, img.data);
 
 	TextureImageMap::iterator old = loadedImages.find(id);
 	if (old != loadedImages.end()) {
@@ -286,6 +367,28 @@ void Textures::reloadSkin()
 		loadedImages.erase(old);
 	}
 	loadedImages.insert(std::make_pair(id, img));
+}
+
+void Textures::reloadSkin()
+{
+	TextureMap::iterator it = idMap.find(SKIN_RESOURCE);
+	if (it == idMap.end()) return; // not loaded yet: loadTexture will do it
+	if (it->second == Textures::InvalidId) idMap.erase(it);
+	else reloadInPlace(SKIN_RESOURCE, it->second);
+}
+
+void Textures::reloadAllTextures()
+{
+	for (TextureMap::iterator it = idMap.begin(); it != idMap.end(); ) {
+		if (it->second == Textures::InvalidId) {
+			idMap.erase(it++); // a pack may provide what was missing
+			continue;
+		}
+		// Only textures whose pixels we uploaded ourselves
+		if (!rawNames.count(it->first) && loadedImages.count(it->second))
+			reloadInPlace(it->first, it->second);
+		++it;
+	}
 }
 
 int Textures::smoothBlend( int c0, int c1 )

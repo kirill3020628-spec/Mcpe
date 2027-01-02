@@ -123,6 +123,25 @@ public class MainActivity extends SDLActivity {
     // ---- Custom menu background ----
     private static final int PICK_BACKGROUND = 4201;
     private static final int PICK_SKIN_BASE  = 4210;
+    private static final int PICK_RESPACK    = 4230;
+
+    /** Called from native code. */
+    public void pickResourcePack() {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            // File managers disagree on the MIME type of a ZIP
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                    "application/zip", "application/x-zip-compressed",
+                    "application/octet-stream" });
+            try {
+                startActivityForResult(intent, PICK_RESPACK);
+            } catch (Exception e) {
+                Log.e("MCPE", "No file picker", e);
+            }
+        });
+    }
 
     public void pickSkinSlot(int slot) {
         runOnUiThread(() -> {
@@ -175,7 +194,9 @@ public class MainActivity extends SDLActivity {
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Exception ignored) {}
-        if (request == PICK_BACKGROUND) {
+        if (request == PICK_RESPACK) {
+            ResourcePacks.importZip(this, uri);
+        } else if (request == PICK_BACKGROUND) {
             new Thread(() -> saveBackground(uri)).start();
         } else if (request >= PICK_SKIN_BASE && request < PICK_SKIN_BASE + 10) {
             SkinPicker.importUri(this, uri, request - PICK_SKIN_BASE);
