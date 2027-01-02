@@ -1,6 +1,7 @@
 #include "RandomLevelSource.h"
 
 #include "feature/FeatureInclude.h"
+#include "feature/BrickPyramidFeature.h"
 #include "../Level.h"
 #include "../ChunkPos.h"
 #include "../MobSpawner.h"
@@ -470,6 +471,9 @@ void RandomLevelSource::postProcess(ChunkSource* parent, int xt, int zt) {
             }
         }
 	//LOGI("Reading temp: 0 END\n");
+
+	// Rare brick pyramid-maze, placed last so other features do not overwrite it
+	BrickPyramidFeature::tryGenerate(level, xt, zt);
 
 	const float et = getTimeS();
 	totalTime += (et-st);
