@@ -307,8 +307,8 @@ void Options::update()
 
 		// Keys added by the new options screen
 		int n;
-		if (key == "gfx_chunkdistance" && readInt(value, n) && n >= 0 && n <= 14) setChunkDistance(n);
-		if (key == "game_simulationdistance" && readInt(value, n) && n >= 0 && n <= 10) simulationDistance = n;
+		if (key == "gfx_chunkdistance" && readInt(value, n) && n >= 2 && n <= 14) setChunkDistance(n);
+		if (key == "game_simulationdistance" && readInt(value, n) && n >= 2 && n <= 10) simulationDistance = n;
 		if (key == "gfx_lightquality" && readInt(value, n) && n >= 0 && n <= 2) {
 			lightQuality = n;
 			ambientOcclusion = n > 0;

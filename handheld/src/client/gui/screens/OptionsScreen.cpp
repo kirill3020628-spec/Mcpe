@@ -16,7 +16,7 @@ const int TOP = 48;          // first row under the tabs
 const int ROW = 12;          // friend list row
 const int OFFSCREEN = -2000;
 
-// Slider stops in chunks, 0 = whole world
+// Slider stops in chunks
 const int CHUNK_STOPS[] = { 2, 4, 6, 8, 10, 12, 14 };
 const int SIM_STOPS[]   = { 2, 4, 6, 8, 10 };
 
@@ -62,6 +62,10 @@ void OptionsScreen::init()
 	textBoxes.push_back(&tName);
 	textBoxes.push_back(&tSearch);
 	tName.text = minecraft->options.username;
+
+	// "Whole world" (0) may still be stored from an earlier build
+	if (minecraft->options.chunkDistance == 0) minecraft->options.setChunkDistance(4);
+	if (minecraft->options.simulationDistance == 0) minecraft->options.simulationDistance = 4;
 }
 
 void OptionsScreen::setupPositions()
@@ -137,8 +141,7 @@ void OptionsScreen::slider(int x, int y, int w, int stops, int selected, Action 
 		const int tx = x + i * w / (stops - 1);
 		fill(tx, lineY - 3, tx + 1, lineY + 5, 0xffa0a0a0);
 		char label[8];
-		if (i == stops - 1) snprintf(label, sizeof(label), "all");
-		else snprintf(label, sizeof(label), "%d", (i + 1) * 2);
+		snprintf(label, sizeof(label), "%d", (i + 1) * 2);
 		drawCenteredString(font, label, tx, y, i == selected ? 0xffffff55 : 0xffc0c0c0);
 	}
 	const int kx = x + selected * w / (stops - 1);
@@ -167,7 +170,6 @@ void OptionsScreen::renderRender()
 	const int sim = dragSim ? _dragStop : stopIndex(SIM_STOPS, 5, o.simulationDistance);
 
 	drawString(font, "chunk distance", 6, TOP + 6, 0xffffffff);
-	if (CHUNK_STOPS[chunks] == 0) drawString(font, "whole world", 6, TOP + 16, 0xffffff55);
 	slider(x, TOP, w, 7, chunks, CHUNKS);
 
 	static const char* LIGHT[] = { "min.", "medium", "high" };
@@ -180,8 +182,7 @@ void OptionsScreen::renderRender()
 
 	const int simY = TOP + 3 * rowH;
 	drawString(font, "simulation (ch)", 6, simY + 6, 0xffffffff);
-	if (SIM_STOPS[sim] == 0) drawString(font, "whole world", 6, simY + 16, 0xffffff55);
-	slider(x, simY, w, 6, sim, SIM);
+	slider(x, simY, w, 5, sim, SIM);
 }
 
 void OptionsScreen::renderMultiplayer()

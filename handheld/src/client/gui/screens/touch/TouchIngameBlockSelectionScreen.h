@@ -2,66 +2,49 @@
 #define NET_MINECRAFT_CLIENT_GUI_SCREENS_TOUCH__TouchIngameBlockSelectionScreen_H__
 
 #include "../../Screen.h"
-#include "../../components/InventoryPane.h"
 #include "../../components/Button.h"
-#include "../../components/ScrollingPane.h"
-#include "../../components/ItemPane.h"
-#include "../../TweenData.h"
-#include "../../../player/input/touchscreen/TouchAreaModel.h"
-#include "../../../../AppPlatform.h"
+
+#include <vector>
+
+class ItemInstance;
 
 namespace Touch {
 
-class IngameBlockSelectionScreen :	public Screen,
-									public IInventoryPaneCallback
+class IngameBlockSelectionScreen: public Screen
 {
-	typedef Screen super;
-
 public:
 	IngameBlockSelectionScreen();
-	virtual ~IngameBlockSelectionScreen();
 
 	virtual void init();
 	virtual void setupPositions();
 	virtual void removed();
+	virtual void render(int xm, int ym, float a);
+	virtual bool handleBackEvent(bool isDown);
 
-	void tick();
-	void render(int xm, int ym, float a);
-
-	bool hasClippingArea(IntRectangle& out);
-
-	// IInventoryPaneCallback
-	bool addItem(const InventoryPane* pane, int itemId);
-	bool isAllowed(int slot);
-	std::vector<const ItemInstance*> getItems(const InventoryPane* forPane);
-
-	void buttonClicked(Button* button);
 protected:
+	virtual void buttonClicked(Button* button);
 	virtual void mouseClicked(int x, int y, int buttonNum);
 	virtual void mouseReleased(int x, int y, int buttonNum);
-private:
-	void renderDemoOverlay();
-
-	//int getLinearSlotId(int x, int y);
-	int getSlotPosX(int slotX);
-	int getSlotPosY(int slotY);
 
 private:
-	int selectedItem;
-	bool  _pendingClose;
-	InventoryPane* _blockList;
+	void updateSlots();
+	void drawSlot(int x, int y, const ItemInstance* item, bool active, bool picked);
+	void renderArmorPanel();
+	void tapGrid(int slot);
+	void tapHotbar(int hotbar);
+	int findSlot(const ItemInstance* item);
+	void playPop();
 
-	THeader bHeader;
-	ImageButton bDone;
-	TButton bCraft;
-	TButton bArmor;
-	TButton bMenu;
+	TButton bBack, bTabA, bTabB, bClose;
 
-	IntRectangle clippingArea;
+	std::vector<int> _slots; // inventory slot shown in each grid cell
+	int _tab;                // creative: 0 blocks, 1 items
+	int _picked;             // -1 none, < 7 hotbar, otherwise inventory slot
 
-	int InventoryRows;
-	int InventorySize;
-	int InventoryColumns;
+	int _size, _gridX, _gridY, _hotX, _hotY;
+	int _row;                // first visible grid row
+	bool _pressed, _scrolled;
+	int _pressY, _pressRow;
 };
 
 }

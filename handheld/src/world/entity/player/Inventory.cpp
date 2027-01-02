@@ -7,6 +7,7 @@
 #include "../../item/crafting/Recipe.h"
 #include "../../item/CoalItem.h"
 #include "../../level/tile/SandStoneTile.h"
+#include <algorithm>
 
 Inventory::Inventory( Player* player, bool creativeMode )
 :   super(	36 + Inventory::MAX_SELECTION_SIZE,
@@ -356,4 +357,38 @@ bool Inventory::removeItem( const ItemInstance* samePtr ) {
 		}
 	}
 	return false;
+}
+
+bool Inventory::moveStack( int from, int to ) {
+	const int size = (int)items.size();
+	if (from == to || from < MAX_SELECTION_SIZE || from >= size
+			|| to < MAX_SELECTION_SIZE || to >= size || !items[from])
+		return false;
+
+	ItemInstance* a = items[from];
+	ItemInstance* b = items[to];
+
+	if (b && a->id == b->id && a->getAuxValue() == b->getAuxValue()
+			&& b->count < b->getMaxStackSize()) {
+		const int moved = std::min<int>(a->count, b->getMaxStackSize() - b->count);
+		b->count += moved;
+		a->count -= moved;
+		if (a->count <= 0) {
+			for (int i = 0; i < MAX_SELECTION_SIZE; ++i)
+				if (getLinked(i) == a) linkSlot(i, to, false);
+			clearSlot(from);
+		}
+		return true;
+	}
+
+	// Remember which hotbar slots showed either stack, then swap
+	int follow[MAX_SELECTION_SIZE];
+	for (int i = 0; i < MAX_SELECTION_SIZE; ++i) {
+		ItemInstance* linked = getLinked(i);
+		follow[i] = linked == a ? to : (b && linked == b ? from : -1);
+	}
+	std::swap(items[from], items[to]);
+	for (int i = 0; i < MAX_SELECTION_SIZE; ++i)
+		if (follow[i] >= 0) linkSlot(i, follow[i], false);
+	return true;
 }

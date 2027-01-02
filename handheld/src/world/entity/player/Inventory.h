@@ -37,6 +37,8 @@ public:
 	bool			moveToEmptySelectionSlot(int inventorySlot);
 
 	bool			removeItem(const ItemInstance* samePtr);
+	/** Merges, swaps or moves two storage slots; hotbar links follow. */
+	bool			moveStack(int from, int to);
 
 	void			doDrop(ItemInstance* item, bool randomly);
 	bool			stillValid(Player* player);
